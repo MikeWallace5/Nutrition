@@ -7,6 +7,7 @@ A web page for iPhone that scans a food's barcode, looks up its nutrition, and a
 - See the day's calories, macros and nutrients, and step back through earlier days
 - Looks like an iOS app, in light and dark mode
 - Add anything you've had before from **My foods**, with one tap at the amount you last ate
+- See a food's Nutri-Score (A to E) and how processed it is (NOVA)
 - Correct a food once and later scans use your numbers
 
 There is no build step, account, or server. The log lives in the browser's storage on the phone.
@@ -37,4 +38,4 @@ Safari doesn't turn on its built-in barcode reader by default, so the scanner sh
 
 ## Data
 
-Food data comes from [Open Food Facts](https://world.openfoodfacts.org) under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). Volunteers enter it, so some products are missing or incomplete. The page marks nutrients a food doesn't list instead of counting them as zero. Lookups are limited to 15 a minute per connection.
+Food data comes from [Open Food Facts](https://world.openfoodfacts.org) under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). Volunteers enter it, so some products are missing or incomplete. The page marks nutrients a food doesn't list instead of counting them as zero. Nutri-Score and NOVA grades come from the same database, and many products don't have one. The logos in `grades/` are the official Nutri-Score artwork, copied from Open Food Facts; don't redraw them. Lookups are limited to 15 a minute per connection.

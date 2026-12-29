@@ -59,6 +59,27 @@ export function toNumber(value) {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+export const NOVA = {
+  1: 'Unprocessed or minimally processed',
+  2: 'Processed cooking ingredient',
+  3: 'Processed',
+  4: 'Ultra-processed',
+};
+
+// Health grades: Nutri-Score 'a' to 'e' and NOVA 1 to 4. Null means the database has no grade.
+export function parseGrades(product, now = Date.now()) {
+  const nutri = String(product?.nutriscore_grade ?? '').toLowerCase();
+  const nova = Number(product?.nova_group);
+  return { nutri: /^[a-e]$/.test(nutri) ? nutri : null, nova: NOVA[nova] ? nova : null, at: now };
+}
+
+// Saved foods to look up: never checked, or still missing a grade a month after the last look.
+export function needsGrades(food, now = Date.now()) {
+  if (!food.code) return false;
+  if (!food.grades) return true;
+  return (!food.grades.nutri || !food.grades.nova) && now - food.grades.at > 30 * 864e5;
+}
+
 // Turns an Open Food Facts product into our food shape, with amounts per serving.
 // A nutrient the database doesn't list stays null; it is never treated as zero.
 export function parseProduct(product, code) {
@@ -96,6 +117,7 @@ export function parseProduct(product, code) {
     servingAmount: servingKnown ? quantity : 100,
     servingUnit: unit,
     nutrients,
+    grades: parseGrades(product),
   };
 }
 

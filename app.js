@@ -1,6 +1,7 @@
 import {
   NUTRIENTS, normalizeBarcode, parseProduct, sumEntries, formatAmount, toNumber, dateKey, shiftDate,
   foodKey, findHandEntered, rememberLooseFoods, listFoods, searchFoods,
+  NOVA, parseGrades, needsGrades,
 } from './nutrition.js';
 
 const $ = (id) => document.getElementById(id);
@@ -99,6 +100,36 @@ function renderTotals(summary, list, subline, entries) {
   if (notes.length) list.append(el('p', { className: 'note', textContent: notes.join(' ') }));
 }
 
+/* ---------- health grades ---------- */
+
+// Logged foods are copies, so the grade comes from the remembered food when there is one.
+const gradesOf = (food) => store.foods[foodKey(food)]?.grades ?? food.grades ?? null;
+
+function gradeBadge(food) {
+  const nutri = gradesOf(food)?.nutri;
+  return nutri ? [el('img', { className: 'grade', src: `grades/nutriscore-${nutri}.svg`, alt: `Nutri-Score ${nutri.toUpperCase()}` })] : [];
+}
+
+function renderGrades(food) {
+  const target = $('food-grades');
+  if (!food.code) { target.replaceChildren(); return; } // entered by hand: nothing to grade
+  const grades = gradesOf(food);
+  const none = grades ? 'Not graded' : 'Not checked yet';
+  const nutri = grades?.nutri
+    ? el('img', { src: `grades/nutriscore-${grades.nutri}-new.svg`, alt: grades.nutri.toUpperCase() })
+    : el('span', { className: 'value', textContent: none });
+  target.replaceChildren(
+    el('div', { className: 'group' },
+      el('div', { className: 'row' }, el('span', { textContent: 'Nutri-Score' }), nutri),
+      el('div', { className: 'row' },
+        el('span', { textContent: 'Processing' }),
+        el('span', { className: `value${grades?.nova === 4 ? ' ultra' : ''}`, textContent: grades?.nova ? NOVA[grades.nova] : none }))));
+  if (grades?.nutri) {
+    target.append(el('p', { className: 'note', textContent: 'A is best, E is worst. It mostly rates 100 g of a food, not the amount you eat.'
+      + (food.corrected ? ' It uses the database’s numbers, not your corrections.' : '') }));
+  }
+}
+
 function render() {
   const entries = store.days[day] ?? [];
   const [y, m, d] = day.split('-').map(Number);
@@ -116,6 +147,7 @@ function render() {
       el('span', {},
         el('span', { className: 'n', textContent: entry.food.name }),
         el('span', { textContent: `${plural(entry.servings, 'serving')}, ${entry.food.serving} each` })),
+      ...gradeBadge(entry.food),
       el('span', { className: 'c', textContent: kcal == null ? '–' : formatAmount(kcal * entry.servings, ''), ariaLabel: kcal == null ? 'Calories not listed' : `${formatAmount(kcal * entry.servings, '')} calories` }));
     button.onclick = () => openFood(entry.food, entry);
     return el('li', {}, button);
@@ -141,6 +173,7 @@ function openFood(food, entry = null, servings = entry?.servings ?? lastServings
   $('save-entry').textContent = entry ? 'Save changes' : day === dateKey(new Date()) ? 'Add to today' : `Add to ${dayName(day)}`;
   $('remove').hidden = !entry;
   $('forget').hidden = Boolean(entry) || !store.foods[foodKey(food)];
+  renderGrades(food);
   previewFood();
   if (!$('food-sheet').open) $('food-sheet').showModal();
   $('food-sheet').scrollTop = 0;
@@ -253,6 +286,11 @@ $('food-form').onsubmit = (event) => {
     servingUnit: old.servingUnit ?? 'g',
     nutrients: Object.fromEntries(NUTRIENTS.map((d) => [d.key, toNumber(f[d.key].value)])),
   };
+  if (food.code) {
+    food.corrected = true;
+    const grades = gradesOf(old);
+    if (grades) food.grades = grades;
+  }
   store.foods[foodKey(food)] = food; // next time uses these numbers
   save();
   $('form-sheet').close();
@@ -291,7 +329,7 @@ function renderFoods() {
       const { totals } = sumEntries(store.days[day]);
       $('foods-status').textContent = `Added ${food.name}. ${dayName(day)}: ${formatAmount(totals.calories ?? 0, '')} calories.`;
     };
-    return el('li', {}, pick, add);
+    return el('li', {}, pick, ...gradeBadge(food), add);
   }));
 }
 $('foods-search').oninput = renderFoods;
@@ -308,16 +346,44 @@ $('my-foods').onclick = () => {
 
 /* ---------- looking up a barcode ---------- */
 
-const FIELDS = 'code,product_name,product_name_en,brands,serving_size,serving_quantity,serving_quantity_unit,nutriments';
+const FIELDS = 'code,product_name,product_name_en,brands,serving_size,serving_quantity,serving_quantity_unit,nutriments,nutriscore_grade,nova_group';
 
-async function fetchFood(code) {
-  if (store.foods[code]) return store.foods[code];
-  const response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${FIELDS}`,
+async function fetchProduct(code, fields) {
+  const response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${fields}`,
     { signal: AbortSignal.timeout(15000) });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const data = await response.json();
-  return data.status === 1 && data.product ? parseProduct(data.product, code) : null;
+  return data.status === 1 && data.product ? data.product : null;
+}
+async function fetchFood(code) {
+  if (store.foods[code]) return store.foods[code];
+  const product = await fetchProduct(code, FIELDS);
+  return product && parseProduct(product, code);
+}
+
+// Fetch grades for foods saved without one. Slow on purpose: the database allows
+// 15 lookups a minute, and this leaves room for scanning.
+let grading = false;
+async function fillInGrades() {
+  if (grading) return;
+  grading = true;
+  try {
+    for (const { key, food } of listFoods(store).filter((f) => needsGrades(f.food))) {
+      if (document.hidden) break;
+      const grades = parseGrades(await fetchProduct(food.code, 'nutriscore_grade,nova_group'));
+      const saved = store.foods[key]; // may have been corrected or forgotten meanwhile
+      if (saved) {
+        saved.grades = grades;
+        save();
+        render();
+        if ($('foods-sheet').open) renderFoods();
+        if ($('food-sheet').open && foodKey(current.food) === key) renderGrades(current.food);
+      }
+      await new Promise((r) => setTimeout(r, 6000));
+    }
+  } catch { /* offline or busy: try again next time the app opens */ }
+  grading = false;
 }
 
 let lookup = 0;
@@ -489,6 +555,7 @@ $('next-day').onclick = () => { day = shiftDate(day, 1); render(); };
 // Left open overnight: move on to the new day, unless something is mid-entry.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { if ($('scanner').open) $('scanner').close(); return; }
+  fillInGrades();
   const today = dateKey(new Date());
   if (today !== lastToday && !document.querySelector('dialog[open]')) {
     if (day === lastToday) day = today;
@@ -522,6 +589,8 @@ $('import').onchange = async (event) => {
   rememberLooseFoods(store, newFoodId);
   if (save()) toast('Backup restored');
   render();
+  fillInGrades();
 };
 
 render();
+fillInGrades();

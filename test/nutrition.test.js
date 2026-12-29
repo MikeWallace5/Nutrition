@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeBarcode, expandUpcE, parseProduct, sumEntries, shiftDate, toNumber, listFoods, searchFoods, rememberLooseFoods } from '../nutrition.js';
+import { normalizeBarcode, expandUpcE, parseProduct, sumEntries, shiftDate, toNumber, listFoods, searchFoods, rememberLooseFoods, parseGrades, needsGrades } from '../nutrition.js';
 
 test('barcodes: UPC-A becomes EAN-13, bad check digits are rejected', () => {
   assert.equal(normalizeBarcode('036000291452'), '0036000291452');
@@ -77,4 +77,20 @@ test('my foods: hand-entered foods from older logs are remembered once', () => {
   assert.deepEqual(Object.keys(store.foods), ['own-1']);
   assert.equal(listFoods(store)[0].at, 2);
   assert.equal(rememberLooseFoods(store, () => 'x'), false);
+});
+
+test('grades: only real grades count', () => {
+  assert.deepEqual(parseGrades({ nutriscore_grade: 'd', nova_group: 4 }, 5), { nutri: 'd', nova: 4, at: 5 });
+  assert.deepEqual(parseGrades({ nutriscore_grade: 'unknown' }, 5), { nutri: null, nova: null, at: 5 });
+  assert.deepEqual(parseGrades({ nutriscore_grade: 'not-applicable', nova_group: '1' }, 5), { nutri: null, nova: 1, at: 5 });
+  assert.deepEqual(parseGrades(null, 5), { nutri: null, nova: null, at: 5 });
+});
+
+test('grades: which saved foods to look up', () => {
+  const day = 864e5;
+  assert.equal(needsGrades({ id: 'own-1' }), false);
+  assert.equal(needsGrades({ code: '1' }), true);
+  assert.equal(needsGrades({ code: '1', grades: { nutri: null, nova: 4, at: 0 } }, 10 * day), false);
+  assert.equal(needsGrades({ code: '1', grades: { nutri: null, nova: 4, at: 0 } }, 31 * day), true);
+  assert.equal(needsGrades({ code: '1', grades: { nutri: 'a', nova: 1, at: 0 } }, 99 * day), false);
 });
