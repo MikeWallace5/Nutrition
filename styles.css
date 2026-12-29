@@ -86,6 +86,19 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 .sheet header { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; }
 .sheet h2 { font-size: 26px; font-weight: 900; letter-spacing: -.02em; line-height: 1.1; overflow-wrap: anywhere; }
 .sheet header button { min-height: 44px; margin-top: -8px; padding: 0; border: 0; background: none; color: var(--print); font-weight: 700; }
+#foods-sheet { padding-top: 0; }
+#foods-sheet[open] { display: flex; flex-direction: column; height: 92dvh; }
+.foods-top { position: sticky; top: 0; z-index: 1; padding: 16px 0 12px; background: var(--box); border-bottom: 2px solid var(--ink); }
+#foods-search { width: 100%; height: 48px; margin-top: 12px; padding: 0 12px; border: 2px solid var(--ink); background: var(--paper); -webkit-appearance: none; appearance: none; }
+#foods-list { list-style: none; margin: 0; padding: 0; }
+#foods-list li { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--ink); }
+#foods-list .pick { flex: 1; min-width: 0; min-height: 64px; padding: 10px 0; text-align: left; background: none; border: 0; }
+#foods-list .pick span { display: block; overflow-wrap: anywhere; }
+#foods-list .n { font-weight: 700; }
+#foods-list .add { flex: 0 0 auto; min-width: 64px; min-height: 44px; padding: 0 14px; border: 2px solid var(--print); background: var(--print); color: #fff; font-weight: 700; }
+#foods-list .add:active { background: #122b68; }
+#foods-empty { padding: 16px 0 0; }
+#foods-sheet #enter { flex: 0 0 auto; margin-top: 20px; }
 .amount { margin: 16px 0; }
 .amount label { font-weight: 700; }
 .amount > div { display: flex; margin-top: 6px; }

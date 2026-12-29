@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeBarcode, expandUpcE, parseProduct, sumEntries, shiftDate, toNumber } from '../nutrition.js';
+import { normalizeBarcode, expandUpcE, parseProduct, sumEntries, shiftDate, toNumber, listFoods, searchFoods, rememberLooseFoods } from '../nutrition.js';
 
 test('barcodes: UPC-A becomes EAN-13, bad check digits are rejected', () => {
   assert.equal(normalizeBarcode('036000291452'), '0036000291452');
@@ -52,4 +52,29 @@ test('dates and number parsing', () => {
   assert.equal(toNumber('1,5'), 1.5);
   assert.equal(toNumber(''), null);
   assert.equal(toNumber('0'), 0);
+});
+
+test('my foods: newest first, with the last amount', () => {
+  const oats = { code: '1', name: 'Oats', brand: 'Acme', nutrients: {} };
+  const milk = { code: '2', name: 'Milk', nutrients: {} };
+  const store = {
+    foods: { 1: oats, 2: milk, 3: { code: '3', name: 'Never logged', nutrients: {} } },
+    days: {
+      '2026-12-29': [{ id: '100-a', food: oats, servings: 1 }, { id: '200-b', food: milk, servings: 1 }],
+      '2026-12-28': [{ id: '300-c', food: oats, servings: 2.5 }], // logged later, for an earlier day
+    },
+  };
+  const list = listFoods(store);
+  assert.deepEqual(list.map((f) => [f.food.name, f.servings]), [['Oats', 2.5], ['Milk', 1], ['Never logged', 1]]);
+  assert.deepEqual(searchFoods(list, 'acme oa').map((f) => f.key), ['1']);
+});
+
+test('my foods: hand-entered foods from older logs are remembered once', () => {
+  const entry = (id) => ({ id, servings: 1, food: { code: null, name: 'Banana', serving: '1 medium', nutrients: {} } });
+  const store = { foods: {}, days: { a: [entry('1-a'), entry('2-b')] } };
+  let n = 0;
+  assert.equal(rememberLooseFoods(store, () => `own-${++n}`), true);
+  assert.deepEqual(Object.keys(store.foods), ['own-1']);
+  assert.equal(listFoods(store)[0].at, 2);
+  assert.equal(rememberLooseFoods(store, () => 'x'), false);
 });

@@ -113,6 +113,50 @@ export function sumEntries(entries) {
   return { totals, missing };
 }
 
+const sameText = (a, b) => (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
+
+// A remembered food's key: its barcode, or an id we made up if it was entered by hand.
+export const foodKey = (food) => food.code || food.id || null;
+
+// Typing the same food in again updates the remembered one instead of adding a twin.
+export function findHandEntered(foods, name, serving) {
+  return Object.values(foods).find((f) => !f.code && sameText(f.name, name) && sameText(f.serving, serving)) ?? null;
+}
+
+// Logs from the first version have hand-entered foods with no id. Give them one and remember them.
+export function rememberLooseFoods(store, makeId) {
+  let changed = false;
+  for (const entry of Object.values(store.days).flat()) {
+    if (foodKey(entry.food)) continue;
+    const known = findHandEntered(store.foods, entry.food.name, entry.food.serving);
+    entry.food.id = known?.id ?? makeId();
+    if (!known) store.foods[entry.food.id] = entry.food;
+    changed = true;
+  }
+  return changed;
+}
+
+// Every remembered food, most recently logged first, with the amount last eaten.
+export function listFoods(store) {
+  const last = {};
+  for (const entry of Object.values(store.days).flat()) {
+    const key = foodKey(entry.food);
+    const at = parseInt(entry.id, 10) || 0; // ids start with the time they were logged
+    if (key && (!last[key] || at >= last[key].at)) last[key] = { at, servings: entry.servings };
+  }
+  return Object.entries(store.foods)
+    .map(([key, food]) => ({ key, food, at: 0, servings: 1, ...last[key] }))
+    .sort((a, b) => b.at - a.at || a.food.name.localeCompare(b.food.name));
+}
+
+export function searchFoods(list, query) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return list.filter(({ food }) => {
+    const text = `${food.name} ${food.brand ?? ''}`.toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+}
+
 export function formatAmount(value, unit) {
   const decimals = (unit === 'g' || unit === 'mcg') && value < 10 ? 1 : unit === 'mg' && value < 10 ? 1 : 0;
   return Number(value.toFixed(decimals)).toLocaleString('en-US') + unit;

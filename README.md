@@ -5,6 +5,7 @@ A web page for iPhone that scans a food's barcode, looks up its nutrition, and a
 - Scan with the camera, type the barcode number, or enter a food by hand
 - Set how much you ate, in servings or grams
 - See the day's total as one Nutrition Facts label, and step back through earlier days
+- Add anything you've had before from **My foods**, with one tap at the amount you last ate
 - Correct a food once and later scans use your numbers
 
 There is no build step, account, or server. The log lives in the browser's storage on the phone.

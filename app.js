@@ -1,5 +1,6 @@
 import {
   NUTRIENTS, normalizeBarcode, parseProduct, sumEntries, formatAmount, toNumber, dateKey, shiftDate,
+  foodKey, findHandEntered, rememberLooseFoods, listFoods, searchFoods,
 } from './nutrition.js';
 
 const $ = (id) => document.getElementById(id);
@@ -29,7 +30,10 @@ function save() {
     return false;
   }
 }
-let store = load();
+const newId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+const newFoodId = () => `own-${newId()}`;
+const store = load();
+if (rememberLooseFoods(store, newFoodId)) save();
 let day = dateKey(new Date());
 let lastToday = day;
 
@@ -110,7 +114,11 @@ function render() {
 
 let current = null; // { food, entry } being added or edited
 
-function openFood(food, entry = null, servings = entry?.servings ?? 1) {
+function lastServings(food) {
+  const key = foodKey(food);
+  return listFoods(store).find((f) => f.key === key)?.servings ?? 1;
+}
+function openFood(food, entry = null, servings = entry?.servings ?? lastServings(food)) {
   current = { food, entry };
   $('food-name').textContent = food.name;
   $('food-meta').textContent = [food.brand, `Serving size: ${food.serving}`].filter(Boolean).join('. ');
@@ -120,6 +128,7 @@ function openFood(food, entry = null, servings = entry?.servings ?? 1) {
   $('amount').value = Number(servings.toFixed(2));
   $('save-entry').textContent = entry ? 'Save changes' : day === dateKey(new Date()) ? 'Add to today' : `Add to ${dayName(day)}`;
   $('remove').hidden = !entry;
+  $('forget').hidden = Boolean(entry) || !store.foods[foodKey(food)];
   previewFood();
   if (!$('food-sheet').open) $('food-sheet').showModal();
   $('food-sheet').scrollTop = 0;
@@ -152,15 +161,16 @@ $('amount-unit').onchange = () => {
   $('amount').value = Number(($('amount-unit').value === 'weight' ? n * per : n / per).toFixed(2));
   previewFood();
 };
+function logFood(food, servings) {
+  (store.days[day] ??= []).push({ id: newId(), food, servings });
+  navigator.storage?.persist?.();
+}
 $('save-entry').onclick = () => {
   const servings = currentServings();
   if (!servings) return;
   const { food, entry } = current;
   if (entry) Object.assign(entry, { food, servings });
-  else {
-    (store.days[day] ??= []).push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, food, servings });
-    navigator.storage?.persist?.();
-  }
+  else logFood(food, servings);
   const saved = save();
   $('food-sheet').close();
   render();
@@ -173,7 +183,15 @@ $('remove').onclick = () => {
   render();
   if (saved) toast(`Removed ${current.food.name}`);
 };
-$('fix').onclick = () => openForm(current.food, { entry: current.entry, servings: currentServings() ?? 1, title: 'Correct the numbers' });
+$('forget').onclick = () => {
+  const { food } = current;
+  if (!confirm(`Forget ${food.name}? Days you already logged it keep it.`)) return;
+  delete store.foods[foodKey(food)];
+  const saved = save();
+  $('food-sheet').close();
+  if (saved) toast(`Forgot ${food.name}`);
+};
+$('fix').onclick = () => openForm(current.food, { entry: current.entry, servings: currentServings() ?? undefined, title: 'Correct the numbers' });
 
 /* ---------- entering or correcting a food ---------- */
 
@@ -181,7 +199,7 @@ let formContext = null;
 $('nutrient-fields').append(...NUTRIENTS.map((d) => el('label', {},
   d.label + (d.unit ? ` (${d.unit})` : ''), el('input', { name: d.key, inputMode: 'decimal', autocomplete: 'off' }))));
 
-function openForm(food, { entry = null, servings = 1, title, note = '' }) {
+function openForm(food, { entry = null, servings, title, note = '' }) {
   formContext = { food, entry, servings };
   const form = $('food-form');
   form.reset();
@@ -212,20 +230,68 @@ $('food-form').onsubmit = (event) => {
   if (toNumber(f.calories.value) === null) return fail(f.calories, 'Enter the calories per serving.');
 
   const { food: old, entry, servings } = formContext;
+  const serving = f.serving.value.trim() || '1 serving';
   const food = {
     code: old.code ?? null,
+    id: old.code ? null : old.id ?? findHandEntered(store.foods, name, serving)?.id ?? newFoodId(),
     name,
     brand: old.brand ?? '',
-    serving: f.serving.value.trim() || '1 serving',
+    serving,
     servingAmount: toNumber(f.servingAmount.value) || null,
     servingUnit: old.servingUnit ?? 'g',
     nutrients: Object.fromEntries(NUTRIENTS.map((d) => [d.key, toNumber(f[d.key].value)])),
   };
-  if (food.code) { store.foods[food.code] = food; save(); } // next scan uses these numbers
+  store.foods[foodKey(food)] = food; // next time uses these numbers
+  save();
   $('form-sheet').close();
   openFood(food, entry, servings);
 };
-$('enter').onclick = () => openForm({}, { title: 'Enter a food' });
+$('enter').onclick = () => {
+  $('foods-sheet').close();
+  openForm({}, { title: 'Enter a food', note: 'It will be saved in My foods.' });
+};
+
+/* ---------- my foods ---------- */
+
+function renderFoods() {
+  const all = listFoods(store);
+  const query = $('foods-search').value.trim();
+  const found = searchFoods(all, query);
+  $('foods-search').hidden = !all.length;
+  $('foods-empty').hidden = found.length > 0;
+  $('foods-empty').textContent = all.length
+    ? `No match for “${query}”.`
+    : 'Foods you scan or enter are saved here, so you only have to do it once.';
+  $('foods-list').replaceChildren(...found.map(({ food, servings }) => {
+    const kcal = food.nutrients.calories;
+    const amount = plural(servings, 'serving') + (kcal == null ? '' : `, ${formatAmount(kcal * servings, '')} cal`);
+    const pick = el('button', { className: 'pick' },
+      el('span', { className: 'n', textContent: food.name }),
+      ...(food.brand ? [el('span', { textContent: food.brand })] : []),
+      el('span', { textContent: amount }));
+    pick.onclick = () => { $('foods-sheet').close(); openFood(food, null, servings); };
+    const add = el('button', { className: 'add', textContent: 'Add', ariaLabel: `Add ${food.name}, ${amount}` });
+    add.onclick = () => {
+      logFood(food, servings);
+      if (!save()) { $('foods-status').textContent = 'Couldn’t save. Free up space and try again.'; return; }
+      render();
+      const { totals } = sumEntries(store.days[day]);
+      $('foods-status').textContent = `Added ${food.name}. ${dayName(day)}: ${formatAmount(totals.calories ?? 0, '')} calories.`;
+    };
+    return el('li', {}, pick, add);
+  }));
+}
+$('foods-search').oninput = renderFoods;
+$('my-foods').onclick = () => {
+  $('foods-search').value = '';
+  $('foods-status').textContent = Object.keys(store.foods).length
+    ? `Tap Add to log the amount shown${dayName(day) === 'Today' ? '' : ` for ${dayName(day)}`}, or tap a name to change it.`
+    : '';
+  renderFoods();
+  $('foods-sheet').showModal();
+  $('foods-title').parentElement.querySelector('button').blur();
+  $('foods-sheet').scrollTop = 0;
+};
 
 /* ---------- looking up a barcode ---------- */
 
@@ -406,6 +472,7 @@ $('import').onchange = async (event) => {
     store.days[key] = [...(store.days[key] ?? []), ...entries.filter((e) => !have.has(e.id))];
   }
   store.foods = { ...data.foods, ...store.foods };
+  rememberLooseFoods(store, newFoodId);
   if (save()) toast('Backup restored');
   render();
 };

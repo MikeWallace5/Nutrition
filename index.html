@@ -25,7 +25,7 @@
     <section class="foods">
       <h2>What you ate</h2>
       <ul id="food-list"></ul>
-      <p id="empty">Nothing logged yet. Scan the barcode on a package to add it.</p>
+      <p id="empty">Nothing logged yet. Scan a barcode, or pick something from My foods.</p>
     </section>
 
     <footer>
@@ -37,7 +37,7 @@
 
   <div class="actions">
     <button class="primary" id="scan">Scan barcode</button>
-    <button class="secondary" id="enter">Enter by hand</button>
+    <button class="secondary" id="my-foods">My foods</button>
   </div>
 
   <dialog id="scanner" aria-label="Scan barcode">
@@ -54,6 +54,17 @@
         <button>Look up</button>
       </form>
     </div>
+  </dialog>
+
+  <dialog id="foods-sheet" class="sheet" aria-labelledby="foods-title">
+    <div class="foods-top">
+      <header><h2 id="foods-title">My foods</h2><button data-close>Done</button></header>
+      <p id="foods-status" role="status"></p>
+      <input id="foods-search" type="search" autocomplete="off" placeholder="Search my foods" aria-label="Search my foods">
+    </div>
+    <ul id="foods-list"></ul>
+    <p id="foods-empty"></p>
+    <button class="secondary" id="enter">Enter a food by hand</button>
   </dialog>
 
   <dialog id="food-sheet" class="sheet" aria-labelledby="food-name">
@@ -73,6 +84,7 @@
     <div class="sheet-actions">
       <button class="link" id="fix">Correct these numbers</button>
       <button class="link danger" id="remove">Remove from this day</button>
+      <button class="link danger" id="forget">Forget this food</button>
     </div>
   </dialog>
 
