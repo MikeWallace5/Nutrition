@@ -102,8 +102,8 @@ footer a { color: var(--tint); }
 
 /* Floating toolbar */
 .actions { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) * .6 + 14px); z-index: 1; display: flex; justify-content: center; gap: 10px; padding: 0 16px; pointer-events: none; }
-.actions button { pointer-events: auto; box-shadow: var(--shadow); }
-.actions .primary { flex: 0 1 220px; }
+.actions button { pointer-events: auto; white-space: nowrap; padding: 0 clamp(14px, 5vw, 22px); box-shadow: var(--shadow); }
+.actions .primary { flex: 0 1 220px; min-width: max-content; }
 .glass { min-height: 52px; padding: 0 22px; border-radius: 26px; font-weight: 600; background: var(--glass); border: 1px solid var(--glass-edge); -webkit-backdrop-filter: blur(20px) saturate(1.8); backdrop-filter: blur(20px) saturate(1.8); }
 .glass:active { background: var(--press); }
 
