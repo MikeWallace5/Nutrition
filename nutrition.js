@@ -1,0 +1,129 @@
+// Pure logic: barcodes, Open Food Facts parsing, daily totals. No DOM in here.
+
+// `off` is the Open Food Facts field; `factor` converts its unit (grams) to ours.
+// `dv` is the FDA daily value for adults (2,000 calorie diet).
+export const NUTRIENTS = [
+  { key: 'calories', label: 'Calories', unit: '', off: 'energy-kcal', factor: 1 },
+  { key: 'fat', label: 'Total fat', unit: 'g', off: 'fat', factor: 1, dv: 78 },
+  { key: 'satFat', label: 'Saturated fat', unit: 'g', off: 'saturated-fat', factor: 1, dv: 20, sub: 1 },
+  { key: 'transFat', label: 'Trans fat', unit: 'g', off: 'trans-fat', factor: 1, sub: 1 },
+  { key: 'cholesterol', label: 'Cholesterol', unit: 'mg', off: 'cholesterol', factor: 1e3, dv: 300 },
+  { key: 'sodium', label: 'Sodium', unit: 'mg', off: 'sodium', factor: 1e3, dv: 2300 },
+  { key: 'carbs', label: 'Total carbohydrate', unit: 'g', off: 'carbohydrates', factor: 1, dv: 275 },
+  { key: 'fiber', label: 'Dietary fiber', unit: 'g', off: 'fiber', factor: 1, dv: 28, sub: 1 },
+  { key: 'sugars', label: 'Total sugars', unit: 'g', off: 'sugars', factor: 1, sub: 1 },
+  { key: 'addedSugars', label: 'Added sugars', unit: 'g', off: 'added-sugars', factor: 1, dv: 50, sub: 2 },
+  { key: 'protein', label: 'Protein', unit: 'g', off: 'proteins', factor: 1, dv: 50 },
+  { key: 'vitaminD', label: 'Vitamin D', unit: 'mcg', off: 'vitamin-d', factor: 1e6, dv: 20, micro: true },
+  { key: 'calcium', label: 'Calcium', unit: 'mg', off: 'calcium', factor: 1e3, dv: 1300, micro: true },
+  { key: 'iron', label: 'Iron', unit: 'mg', off: 'iron', factor: 1e3, dv: 18, micro: true },
+  { key: 'potassium', label: 'Potassium', unit: 'mg', off: 'potassium', factor: 1e3, dv: 4700, micro: true },
+];
+
+export function hasValidCheckDigit(code) {
+  if (!/^(\d{8}|\d{12,14})$/.test(code)) return false;
+  const digits = [...code].map(Number);
+  const check = digits.pop();
+  const sum = digits.reverse().reduce((s, d, i) => s + d * (i % 2 ? 1 : 3), 0);
+  return (10 - (sum % 10)) % 10 === check;
+}
+
+// UPC-E is the short code on small packages. Databases list the full UPC-A.
+export function expandUpcE(code) {
+  if (!/^[01]\d{7}$/.test(code)) return null;
+  const [n, a, b, c, d, e, f, check] = code;
+  let body;
+  if (f <= '2') body = a + b + f + '0000' + c + d + e;
+  else if (f === '3') body = a + b + c + '00000' + d + e;
+  else if (f === '4') body = a + b + c + d + '00000' + e;
+  else body = a + b + c + d + e + '0000' + f;
+  const full = n + body + check;
+  return hasValidCheckDigit(full) ? full : null;
+}
+
+// Returns one canonical code (EAN-13 or EAN-8), or null if it was misread or mistyped.
+export function normalizeBarcode(raw, format = '') {
+  let code = String(raw).replace(/[\s-]/g, '');
+  if (code.length === 8 && (format === 'upc_e' || !hasValidCheckDigit(code))) {
+    code = expandUpcE(code) ?? '';
+  }
+  if (!hasValidCheckDigit(code)) return null;
+  if (code.length === 12) return '0' + code;
+  if (code.length === 14 && code[0] === '0') return code.slice(1);
+  return code;
+}
+
+export function toNumber(value) {
+  if (value === null || value === undefined || String(value).trim() === '') return null;
+  const n = Number(String(value).trim().replace(',', '.'));
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+// Turns an Open Food Facts product into our food shape, with amounts per serving.
+// A nutrient the database doesn't list stays null; it is never treated as zero.
+export function parseProduct(product, code) {
+  const n = product.nutriments ?? {};
+  const quantity = toNumber(product.serving_quantity) || null;
+  const unit = product.serving_quantity_unit === 'ml' ? 'ml' : 'g';
+
+  const read = (field, suffix) => toNumber(n[`${field}_${suffix}`]);
+  const amount = (suffix) => (def) => {
+    let v = read(def.off, suffix);
+    if (v === null && def.key === 'calories') {
+      const kj = read('energy-kj', suffix) ?? read('energy', suffix);
+      if (kj !== null) v = kj / 4.184;
+    }
+    return v === null ? null : v * def.factor;
+  };
+  const serving = amount('serving');
+  const per100 = amount('100g');
+
+  const servingKnown = quantity !== null || NUTRIENTS.some((d) => serving(d) !== null);
+  const nutrients = {};
+  for (const def of NUTRIENTS) {
+    const direct = serving(def);
+    const hundred = per100(def);
+    if (!servingKnown) nutrients[def.key] = hundred;
+    else if (direct !== null) nutrients[def.key] = direct;
+    else nutrients[def.key] = hundred !== null && quantity ? (hundred * quantity) / 100 : null;
+  }
+
+  return {
+    code,
+    name: product.product_name || product.product_name_en || '',
+    brand: (Array.isArray(product.brands) ? product.brands[0] : product.brands?.split(',')[0])?.trim() || '',
+    serving: servingKnown ? product.serving_size || (quantity ? `${quantity} ${unit}` : '1 serving') : `100 ${unit}`,
+    servingAmount: servingKnown ? quantity : 100,
+    servingUnit: unit,
+    nutrients,
+  };
+}
+
+// Adds up entries of { food, servings }. `missing` counts foods that don't list a nutrient.
+export function sumEntries(entries) {
+  const totals = {};
+  const missing = {};
+  for (const { key } of NUTRIENTS) {
+    const known = entries.filter((e) => (e.food.nutrients[key] ?? null) !== null);
+    missing[key] = entries.length - known.length;
+    totals[key] = known.length || !entries.length
+      ? known.reduce((s, e) => s + e.food.nutrients[key] * e.servings, 0)
+      : null;
+  }
+  return { totals, missing };
+}
+
+export function formatAmount(value, unit) {
+  const decimals = (unit === 'g' || unit === 'mcg') && value < 10 ? 1 : unit === 'mg' && value < 10 ? 1 : 0;
+  return Number(value.toFixed(decimals)).toLocaleString('en-US') + unit;
+}
+
+export function dateKey(date) {
+  const p = (x) => String(x).padStart(2, '0');
+  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`;
+}
+
+export function shiftDate(key, days) {
+  const [y, m, d] = key.split('-').map(Number);
+  return dateKey(new Date(y, m - 1, d + days));
+}

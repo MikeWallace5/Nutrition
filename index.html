@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Nutrition</title>
+  <meta name="theme-color" content="#f7c325">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Nutrition">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main>
+    <nav class="day" aria-label="Day">
+      <button id="prev-day" aria-label="Previous day">‹</button>
+      <h1 id="day-name"></h1>
+      <button id="next-day" aria-label="Next day">›</button>
+    </nav>
+
+    <section id="day-label" class="label" aria-label="Daily total"></section>
+
+    <section class="foods">
+      <h2>What you ate</h2>
+      <ul id="food-list"></ul>
+      <p id="empty">Nothing logged yet. Scan the barcode on a package to add it.</p>
+    </section>
+
+    <footer>
+      <p>Your log is stored only on this device. Save a backup now and then.</p>
+      <p><button class="link" id="export">Save a backup</button> <label class="link">Restore a backup<input type="file" id="import" accept="application/json,.json"></label></p>
+      <p>Food data from <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">Open Database License</a>. Volunteers enter it, so check it against the package. Daily values are the FDA's for adults.</p>
+    </footer>
+  </main>
+
+  <div class="actions">
+    <button class="primary" id="scan">Scan barcode</button>
+    <button class="secondary" id="enter">Enter by hand</button>
+  </div>
+
+  <dialog id="scanner" aria-label="Scan barcode">
+    <video id="video" playsinline muted autoplay></video>
+    <div class="guide" aria-hidden="true"></div>
+    <div class="scan-top">
+      <button id="torch" hidden aria-pressed="false">Light</button>
+      <button data-close>Cancel</button>
+    </div>
+    <div class="scan-bottom">
+      <p id="scan-status" role="status"></p>
+      <form id="code-form">
+        <input id="code" inputmode="numeric" autocomplete="off" placeholder="Or type the number" aria-label="Barcode number">
+        <button>Look up</button>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog id="food-sheet" class="sheet" aria-labelledby="food-name">
+    <header><h2 id="food-name"></h2><button data-close>Cancel</button></header>
+    <p id="food-meta"></p>
+    <div class="amount">
+      <label for="amount">Amount eaten</label>
+      <div>
+        <button id="less" aria-label="Less">−</button>
+        <input id="amount" inputmode="decimal" autocomplete="off">
+        <button id="more" aria-label="More">+</button>
+        <select id="amount-unit" aria-label="Unit"></select>
+      </div>
+    </div>
+    <button class="primary" id="save-entry"></button>
+    <div id="food-label" class="label"></div>
+    <div class="sheet-actions">
+      <button class="link" id="fix">Correct these numbers</button>
+      <button class="link danger" id="remove">Remove from this day</button>
+    </div>
+  </dialog>
+
+  <dialog id="form-sheet" class="sheet" aria-labelledby="form-title">
+    <form id="food-form" novalidate>
+      <header><h2 id="form-title"></h2><button type="button" data-close>Cancel</button></header>
+      <p id="form-note"></p>
+      <label class="field">Food name<input name="name" autocomplete="off"></label>
+      <div class="pair">
+        <label class="field">Serving size<input name="serving" autocomplete="off" placeholder="1 cup"></label>
+        <label class="field">Serving weight (g)<input name="servingAmount" inputmode="decimal" autocomplete="off" placeholder="Optional"></label>
+      </div>
+      <p>Amounts per serving, from the package. Leave blank anything it doesn't list.</p>
+      <div id="nutrient-fields"></div>
+      <p id="form-error" role="alert"></p>
+      <div class="sheet-actions"><button class="primary">Continue</button></div>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status"></div>
+  <script src="vendor/barcode-detector.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

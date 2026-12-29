@@ -1,0 +1,114 @@
+:root {
+  --box: #f7c325;      /* cereal-box yellow */
+  --ink: #000;
+  --paper: #fff;
+  --print: #1c3f94;    /* packaging blue, used only for actions */
+  --danger: #b3130d;
+  --rule: #8a8a8a;
+  color-scheme: light;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: var(--box); -webkit-text-size-adjust: 100%; }
+body { margin: 0; color: var(--ink); font-size: 17px; line-height: 1.35; }
+main {
+  max-width: 480px; margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 112px);
+}
+button, input, select { font: inherit; color: inherit; border-radius: 0; }
+button { cursor: pointer; touch-action: manipulation; }
+:focus-visible { outline: 3px solid var(--print); outline-offset: 2px; }
+h1, h2, p { margin: 0; }
+
+.day { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.day h1 { font-size: 20px; font-weight: 700; }
+.day button { width: 48px; height: 48px; border: 0; background: none; font-size: 36px; line-height: 1; }
+.day button:first-child { margin-left: -12px; text-align: left; padding-left: 12px; }
+.day button:last-child { margin-right: -12px; text-align: right; padding-right: 12px; }
+.day button:disabled { opacity: .25; }
+
+/* The Nutrition Facts label */
+.label { background: var(--paper); border: 2px solid var(--ink); padding: 6px 10px 10px; }
+.label .title { font-size: clamp(38px, 12vw, 57px); font-weight: 900; letter-spacing: -.035em; line-height: 1; white-space: nowrap; }
+.label .sub { padding: 2px 0 6px; }
+.label .calories { display: flex; align-items: baseline; justify-content: space-between; border-top: 14px solid var(--ink); font-weight: 900; font-size: 30px; line-height: 1.1; padding-top: 4px; }
+.label .calories b { font-size: 56px; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.label table { width: 100%; border-collapse: collapse; border-top: 7px solid var(--ink); font-size: 16px; }
+.label thead th { text-align: right; font-size: 14px; padding: 3px 0; }
+.label tbody th { text-align: left; font-weight: 400; padding: 4px 0; }
+.label tbody tr { border-top: 1px solid var(--rule); }
+.label tbody .main th span { font-weight: 700; }
+.label .sub1 th { padding-left: 18px; }
+.label .sub2 th { padding-left: 36px; }
+.label td { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.label tbody.micro { border-top: 7px solid var(--ink); }
+.label .unlisted { color: #595959; }
+.label .note { border-top: 7px solid var(--ink); padding-top: 6px; font-size: 14px; }
+
+.foods { margin-top: 28px; }
+.foods h2 { font-size: 24px; font-weight: 900; letter-spacing: -.02em; }
+.foods ul { list-style: none; margin: 8px 0 0; padding: 0; border-top: 2px solid var(--ink); }
+.foods ul:empty { display: none; }
+.foods li button { width: 100%; min-height: 60px; display: flex; gap: 16px; align-items: center; justify-content: space-between; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--ink); padding: 10px 0; }
+.foods li span { display: block; }
+.foods li .n { font-weight: 700; overflow-wrap: anywhere; }
+.foods li .c { font-weight: 700; font-size: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+#empty { margin-top: 6px; }
+footer { margin-top: 36px; font-size: 14px; }
+footer p + p { margin-top: 8px; }
+footer a { color: inherit; }
+.link { display: inline-block; padding: 12px 0; margin-right: 20px; background: none; border: 0; color: var(--print); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.link input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.link:focus-within { outline: 3px solid var(--print); }
+.danger { color: var(--danger); }
+
+.actions { position: fixed; inset: auto 0 0; display: flex; gap: 10px; max-width: 480px; margin: 0 auto; padding: 12px 16px calc(env(safe-area-inset-bottom) + 12px); background: var(--box); border-top: 2px solid var(--ink); }
+.primary, .secondary { min-height: 56px; padding: 0 18px; font-weight: 700; font-size: 18px; border: 2px solid var(--print); }
+.primary { background: var(--print); color: #fff; flex: 1; }
+.primary:active { background: #122b68; }
+.secondary { background: var(--paper); color: var(--print); font-size: 16px; }
+
+dialog { border: 0; padding: 0; color: var(--ink); }
+dialog::backdrop { background: rgb(0 0 0 / .6); }
+#scanner { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; background: #000; color: #fff; overflow: hidden; }
+#video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.guide { position: absolute; left: 8%; right: 8%; top: 32%; height: 26%; max-height: 220px; border: 4px solid var(--box); }
+.scan-top { position: absolute; inset: 0 0 auto; padding: calc(env(safe-area-inset-top) + 12px) 16px 0; display: flex; justify-content: flex-end; gap: 10px; }
+.scan-top button { min-height: 48px; padding: 0 18px; border: 0; background: #fff; color: #000; font-weight: 700; }
+.scan-top button[aria-pressed="true"] { background: var(--box); }
+.scan-bottom { position: absolute; inset: auto 0 0; padding: 16px 16px calc(env(safe-area-inset-bottom) + 16px); background: #000; }
+.scan-bottom form { display: flex; gap: 10px; margin-top: 12px; }
+.scan-bottom input { flex: 1; min-width: 0; height: 52px; padding: 0 12px; border: 0; background: #fff; color: #000; }
+.scan-bottom form button { padding: 0 16px; border: 0; background: var(--box); color: #000; font-weight: 700; }
+
+.sheet { width: 100%; max-width: 480px; max-height: 92dvh; margin: auto auto 0; padding: 16px 16px calc(env(safe-area-inset-bottom) + 16px); background: var(--box); overflow-y: auto; overscroll-behavior: contain; }
+.sheet header { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; }
+.sheet h2 { font-size: 26px; font-weight: 900; letter-spacing: -.02em; line-height: 1.1; overflow-wrap: anywhere; }
+.sheet header button { min-height: 44px; margin-top: -8px; padding: 0; border: 0; background: none; color: var(--print); font-weight: 700; }
+.amount { margin: 16px 0; }
+.amount label { font-weight: 700; }
+.amount > div { display: flex; margin-top: 6px; }
+.amount button, .amount input, .amount select { height: 52px; border: 2px solid var(--ink); background: var(--paper); }
+.amount button { flex: 0 0 52px; font-size: 26px; line-height: 1; }
+.amount input { flex: 1; min-width: 0; text-align: center; font-weight: 700; font-size: 22px; border-width: 2px 0; }
+.amount select { margin-left: 10px; padding: 0 8px; }
+#save-entry { width: 100%; margin-bottom: 16px; }
+#save-entry:disabled { opacity: .4; }
+.sheet .label .title { display: none; }
+.sheet .label .calories { border-top: 0; }
+.sheet-actions { margin-top: 16px; }
+.sheet-actions .primary { width: 100%; }
+.field { display: block; margin-top: 14px; font-weight: 700; }
+.field input { display: block; width: 100%; height: 48px; margin-top: 4px; padding: 0 10px; border: 2px solid var(--ink); background: var(--paper); font-weight: 400; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
+#food-form > p { margin-top: 14px; }
+#nutrient-fields { margin-top: 10px; background: var(--paper); border: 2px solid var(--ink); padding: 0 10px; }
+#nutrient-fields label { display: flex; align-items: center; justify-content: space-between; min-height: 48px; }
+#nutrient-fields label + label { border-top: 1px solid var(--rule); }
+#nutrient-fields input { width: 96px; height: 40px; text-align: right; border: 1px solid var(--rule); padding: 0 8px; background: #fff; }
+#form-error { color: var(--danger); font-weight: 700; }
+#form-error:empty, #form-note:empty { display: none; }
+
+#toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 96px); width: max-content; max-width: calc(100vw - 32px); padding: 12px 16px; background: #000; color: #fff; font-weight: 700; visibility: hidden; }
+#toast.show { visibility: visible; }

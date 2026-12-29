@@ -1,0 +1,413 @@
+import {
+  NUTRIENTS, normalizeBarcode, parseProduct, sumEntries, formatAmount, toNumber, dateKey, shiftDate,
+} from './nutrition.js';
+
+const $ = (id) => document.getElementById(id);
+const STORE = 'nutrition.v1';
+
+/* ---------- storage ---------- */
+
+function validStore(s) {
+  const okFood = (f) => f && typeof f.name === 'string' && f.nutrients && typeof f.nutrients === 'object';
+  return s && typeof s.days === 'object' && s.days && typeof s.foods === 'object' && s.foods
+    && Object.values(s.foods).every(okFood)
+    && Object.values(s.days).every((d) => Array.isArray(d) && d.every((e) => e?.id && e.servings > 0 && okFood(e.food)));
+}
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE));
+    if (validStore(s)) return s;
+  } catch { /* first run or unreadable: start empty */ }
+  return { days: {}, foods: {} };
+}
+function save() {
+  try {
+    localStorage.setItem(STORE, JSON.stringify(store));
+    return true;
+  } catch {
+    toast('Couldn’t save. Turn off Private Browsing or free up space.');
+    return false;
+  }
+}
+let store = load();
+let day = dateKey(new Date());
+let lastToday = day;
+
+/* ---------- small helpers ---------- */
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+let toastTimer;
+function toast(message) {
+  $('toast').textContent = message;
+  $('toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 3000);
+}
+function dayName(key) {
+  const today = dateKey(new Date());
+  if (key === today) return 'Today';
+  if (key === shiftDate(today, -1)) return 'Yesterday';
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+}
+const plural = (n, word) => `${Number(n.toFixed(2))} ${word}${n === 1 ? '' : 's'}`;
+
+/* ---------- the label ---------- */
+
+function renderLabel(target, subline, entries) {
+  const { totals, missing } = sumEntries(entries);
+  const partial = (k) => missing[k] > 0 && totals[k] !== null;
+  const show = (def) => (totals[def.key] === null ? '–' : formatAmount(totals[def.key], def.unit) + (partial(def.key) ? '*' : ''));
+
+  const row = (def) => {
+    const tr = el('tr', { className: def.sub ? `sub${def.sub}` : def.micro ? '' : 'main' });
+    const th = el('th', { scope: 'row' }, el('span', { textContent: def.label }), ` ${show(def)}`);
+    if (totals[def.key] === null) th.classList.add('unlisted');
+    const pct = def.dv && totals[def.key] !== null ? `${Math.round((totals[def.key] / def.dv) * 100)}%` : '';
+    tr.append(th, el('td', { textContent: pct }));
+    return tr;
+  };
+  const [calories, ...rest] = NUTRIENTS;
+  const body = el('tbody', {}, ...rest.filter((d) => !d.micro).map(row));
+  const micro = el('tbody', { className: 'micro' }, ...rest.filter((d) => d.micro).map(row));
+  const head = el('thead', {}, el('tr', {}, el('td'), el('th', { scope: 'col', textContent: '% daily value' })));
+
+  target.replaceChildren(
+    el('div', { className: 'title', textContent: 'Nutrition Facts' }),
+    el('div', { className: 'sub', textContent: subline }),
+    el('div', { className: 'calories' }, 'Calories ', el('b', { textContent: show(calories) })),
+    el('table', {}, head, body, micro),
+  );
+  const notes = [];
+  if (NUTRIENTS.some((d) => partial(d.key))) notes.push('* Not every food lists this, so the real total may be higher.');
+  if (NUTRIENTS.some((d) => totals[d.key] === null)) notes.push('– Not listed.');
+  if (notes.length) target.append(el('div', { className: 'note', textContent: notes.join(' ') }));
+}
+
+function render() {
+  const entries = store.days[day] ?? [];
+  $('day-name').textContent = dayName(day);
+  $('next-day').disabled = day >= dateKey(new Date());
+  renderLabel($('day-label'), entries.length ? `${plural(entries.length, 'food')} logged` : 'No foods logged', entries);
+  $('empty').hidden = entries.length > 0;
+  $('food-list').replaceChildren(...entries.map((entry) => {
+    const kcal = entry.food.nutrients.calories;
+    const button = el('button', {},
+      el('span', {},
+        el('span', { className: 'n', textContent: entry.food.name }),
+        el('span', { textContent: `${plural(entry.servings, 'serving')}, ${entry.food.serving} each` })),
+      el('span', { className: 'c', textContent: kcal == null ? '–' : `${formatAmount(kcal * entry.servings, '')} cal` }));
+    button.onclick = () => openFood(entry.food, entry);
+    return el('li', {}, button);
+  }));
+}
+
+/* ---------- amount sheet ---------- */
+
+let current = null; // { food, entry } being added or edited
+
+function openFood(food, entry = null, servings = entry?.servings ?? 1) {
+  current = { food, entry };
+  $('food-name').textContent = food.name;
+  $('food-meta').textContent = [food.brand, `Serving size: ${food.serving}`].filter(Boolean).join('. ');
+  $('amount-unit').replaceChildren(
+    el('option', { value: 'servings', textContent: 'servings' }),
+    ...(food.servingAmount ? [el('option', { value: 'weight', textContent: food.servingUnit === 'ml' ? 'ml' : 'grams' })] : []));
+  $('amount').value = Number(servings.toFixed(2));
+  $('save-entry').textContent = entry ? 'Save changes' : day === dateKey(new Date()) ? 'Add to today' : `Add to ${dayName(day)}`;
+  $('remove').hidden = !entry;
+  previewFood();
+  if (!$('food-sheet').open) $('food-sheet').showModal();
+  $('food-sheet').scrollTop = 0;
+}
+function currentServings() {
+  const n = toNumber($('amount').value);
+  if (!n) return null;
+  return $('amount-unit').value === 'weight' ? n / current.food.servingAmount : n;
+}
+function previewFood() {
+  const servings = currentServings();
+  $('save-entry').disabled = !servings;
+  renderLabel($('food-label'), servings ? `For ${plural(servings, 'serving')}` : 'Enter an amount above zero',
+    [{ food: current.food, servings: servings ?? 0 }]);
+}
+function step(direction) {
+  const size = $('amount-unit').value === 'weight' ? 10 : 0.5;
+  const next = (toNumber($('amount').value) ?? 0) + direction * size;
+  $('amount').value = Math.max(size, Number(next.toFixed(2)));
+  previewFood();
+}
+$('less').onclick = () => step(-1);
+$('more').onclick = () => step(1);
+$('amount').oninput = previewFood;
+$('amount').onfocus = (e) => e.target.select();
+$('amount-unit').onchange = () => {
+  // Keep the same quantity when switching units.
+  const n = toNumber($('amount').value) ?? 1;
+  const per = current.food.servingAmount;
+  $('amount').value = Number(($('amount-unit').value === 'weight' ? n * per : n / per).toFixed(2));
+  previewFood();
+};
+$('save-entry').onclick = () => {
+  const servings = currentServings();
+  if (!servings) return;
+  const { food, entry } = current;
+  if (entry) Object.assign(entry, { food, servings });
+  else {
+    (store.days[day] ??= []).push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, food, servings });
+    navigator.storage?.persist?.();
+  }
+  const saved = save();
+  $('food-sheet').close();
+  render();
+  if (saved) toast(entry ? 'Changes saved' : `Added ${food.name}`);
+};
+$('remove').onclick = () => {
+  store.days[day] = store.days[day].filter((e) => e !== current.entry);
+  const saved = save();
+  $('food-sheet').close();
+  render();
+  if (saved) toast(`Removed ${current.food.name}`);
+};
+$('fix').onclick = () => openForm(current.food, { entry: current.entry, servings: currentServings() ?? 1, title: 'Correct the numbers' });
+
+/* ---------- entering or correcting a food ---------- */
+
+let formContext = null;
+$('nutrient-fields').append(...NUTRIENTS.map((d) => el('label', {},
+  d.label + (d.unit ? ` (${d.unit})` : ''), el('input', { name: d.key, inputMode: 'decimal', autocomplete: 'off' }))));
+
+function openForm(food, { entry = null, servings = 1, title, note = '' }) {
+  formContext = { food, entry, servings };
+  const form = $('food-form');
+  form.reset();
+  $('form-title').textContent = title;
+  $('form-note').textContent = note;
+  $('form-error').textContent = '';
+  form.elements.name.value = food.name ?? '';
+  form.elements.serving.value = food.serving ?? '';
+  form.elements.servingAmount.value = food.servingAmount ?? '';
+  for (const { key } of NUTRIENTS) {
+    const v = food.nutrients?.[key];
+    form.elements[key].value = v == null ? '' : Number(v.toFixed(2));
+  }
+  $('food-sheet').close();
+  $('form-sheet').showModal();
+  $('form-sheet').scrollTop = 0;
+}
+$('food-form').onsubmit = (event) => {
+  event.preventDefault();
+  const f = event.target.elements;
+  const fail = (field, message) => { $('form-error').textContent = message; field.focus(); };
+  const numeric = [...NUTRIENTS.map((d) => [d.key, d.label]), ['servingAmount', 'Serving weight']];
+  const name = f.name.value.trim();
+  if (!name) return fail(f.name, 'Enter a food name.');
+  for (const [key, label] of numeric) {
+    if (f[key].value.trim() && toNumber(f[key].value) === null) return fail(f[key], `${label} needs to be a number.`);
+  }
+  if (toNumber(f.calories.value) === null) return fail(f.calories, 'Enter the calories per serving.');
+
+  const { food: old, entry, servings } = formContext;
+  const food = {
+    code: old.code ?? null,
+    name,
+    brand: old.brand ?? '',
+    serving: f.serving.value.trim() || '1 serving',
+    servingAmount: toNumber(f.servingAmount.value) || null,
+    servingUnit: old.servingUnit ?? 'g',
+    nutrients: Object.fromEntries(NUTRIENTS.map((d) => [d.key, toNumber(f[d.key].value)])),
+  };
+  if (food.code) { store.foods[food.code] = food; save(); } // next scan uses these numbers
+  $('form-sheet').close();
+  openFood(food, entry, servings);
+};
+$('enter').onclick = () => openForm({}, { title: 'Enter a food' });
+
+/* ---------- looking up a barcode ---------- */
+
+const FIELDS = 'code,product_name,product_name_en,brands,serving_size,serving_quantity,serving_quantity_unit,nutriments';
+
+async function fetchFood(code) {
+  if (store.foods[code]) return store.foods[code];
+  const response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${FIELDS}`,
+    { signal: AbortSignal.timeout(15000) });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const data = await response.json();
+  return data.status === 1 && data.product ? parseProduct(data.product, code) : null;
+}
+
+let lookup = 0;
+async function lookUp(code) {
+  const id = ++lookup;
+  scanning = false;
+  $('scan-status').textContent = `Looking up ${code}…`;
+  let food;
+  try {
+    food = await fetchFood(code);
+  } catch {
+    if (id !== lookup) return;
+    $('scan-status').textContent = 'Couldn’t reach the food database. Check your connection and scan again.';
+    lastCode = '';
+    scanning = true;
+    return;
+  }
+  if (id !== lookup) return; // cancelled while loading
+  $('scanner').close();
+  if (food?.name && food.nutrients.calories !== null) {
+    store.foods[code] = food;
+    save();
+    openFood(food);
+  } else {
+    openForm(food ?? { code }, {
+      title: food?.name ? 'Finish this food' : 'Add this food',
+      note: food
+        ? 'The database has this product, but its nutrition is incomplete. Fill it in once and the next scan will use it.'
+        : 'This barcode isn’t in the database yet. Fill it in once and the next scan will use it.',
+    });
+  }
+}
+
+/* ---------- camera ---------- */
+
+const { BarcodeDetector, prepareZXingModule } = window.BarcodeDetectionAPI;
+prepareZXingModule({
+  overrides: { locateFile: (path, prefix) => (path.endsWith('.wasm') ? new URL('vendor/zxing_reader.wasm', document.baseURI).href : prefix + path) },
+});
+const detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
+
+let stream = null;
+let scanning = false;
+let session = 0;
+let lastCode = '';
+
+$('scan').onclick = async () => {
+  const mine = ++session;
+  const status = $('scan-status');
+  lookup++;
+  lastCode = '';
+  $('code').value = '';
+  $('torch').hidden = true;
+  status.textContent = 'Starting the camera…';
+  $('scanner').showModal();
+  if (!navigator.mediaDevices?.getUserMedia) {
+    status.textContent = 'The camera only works on a secure (https) page. Type the number instead.';
+    return;
+  }
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+    });
+    if (mine !== session) { s.getTracks().forEach((t) => t.stop()); return; }
+    stream = s;
+    $('video').srcObject = s;
+    await $('video').play();
+  } catch (error) {
+    if (mine !== session) return;
+    status.textContent = error.name === 'NotAllowedError'
+      ? 'Camera access is off. Allow it for this site in Settings, or type the number.'
+      : 'The camera didn’t start. Close other apps using it, or type the number.';
+    return;
+  }
+  if (mine !== session) return;
+  $('torch').hidden = !stream.getVideoTracks()[0].getCapabilities?.().torch;
+  $('torch').setAttribute('aria-pressed', 'false');
+  status.textContent = 'Hold the barcode in the box, about 8 inches away.';
+  scanning = true;
+  scanLoop(mine);
+};
+
+async function scanLoop(mine) {
+  let failures = 0;
+  while (mine === session) {
+    if (scanning && $('video').readyState >= 2) {
+      try {
+        const results = await detector.detect($('video'));
+        failures = 0;
+        if (mine !== session) return;
+        const code = results.map((r) => normalizeBarcode(r.rawValue, r.format)).find(Boolean);
+        // Two matching reads in a row guard against a blurry misread.
+        if (code && code === lastCode && scanning) lookUp(code);
+        else if (code) lastCode = code;
+      } catch (error) {
+        console.error(error);
+        if (++failures === 5) {
+          $('scan-status').textContent = 'The scanner didn’t load. Check your connection, or type the number.';
+          return;
+        }
+      }
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+$('scanner').addEventListener('close', () => {
+  session++;
+  lookup++;
+  scanning = false;
+  stream?.getTracks().forEach((t) => t.stop());
+  stream = null;
+  $('video').srcObject = null;
+});
+$('torch').onclick = async () => {
+  const on = $('torch').getAttribute('aria-pressed') !== 'true';
+  try {
+    await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] });
+    $('torch').setAttribute('aria-pressed', String(on));
+  } catch { $('torch').hidden = true; }
+};
+$('code-form').onsubmit = (event) => {
+  event.preventDefault();
+  const code = normalizeBarcode($('code').value);
+  if (code) { $('code').blur(); lookUp(code); }
+  else $('scan-status').textContent = 'That number doesn’t check out. Include every digit, even the small ones at each end.';
+};
+
+/* ---------- days, backup, startup ---------- */
+
+document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => b.closest('dialog').close(); });
+$('prev-day').onclick = () => { day = shiftDate(day, -1); render(); };
+$('next-day').onclick = () => { day = shiftDate(day, 1); render(); };
+
+// Left open overnight: move on to the new day, unless something is mid-entry.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if ($('scanner').open) $('scanner').close(); return; }
+  const today = dateKey(new Date());
+  if (today !== lastToday && !document.querySelector('dialog[open]')) {
+    if (day === lastToday) day = today;
+    lastToday = today;
+    render();
+  }
+});
+
+$('export').onclick = async () => {
+  const file = new File([JSON.stringify(store, null, 2)], `nutrition-backup-${dateKey(new Date())}.json`, { type: 'application/json' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const url = URL.createObjectURL(file);
+  el('a', { href: url, download: file.name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+};
+$('import').onchange = async (event) => {
+  const [file] = event.target.files;
+  event.target.value = '';
+  if (!file) return;
+  let data;
+  try { data = JSON.parse(await file.text()); } catch { /* handled below */ }
+  if (!validStore(data)) return toast('That file isn’t a Nutrition backup.');
+  // Merge, so restoring never wipes what is already here.
+  for (const [key, entries] of Object.entries(data.days)) {
+    const have = new Set((store.days[key] ?? []).map((e) => e.id));
+    store.days[key] = [...(store.days[key] ?? []), ...entries.filter((e) => !have.has(e.id))];
+  }
+  store.foods = { ...data.foods, ...store.foods };
+  if (save()) toast('Backup restored');
+  render();
+};
+
+render();

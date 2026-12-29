@@ -1,0 +1,38 @@
+# Nutrition
+
+A web page for iPhone that scans a food's barcode, looks up its nutrition, and adds it all up for the day.
+
+- Scan with the camera, type the barcode number, or enter a food by hand
+- Set how much you ate, in servings or grams
+- See the day's total as one Nutrition Facts label, and step back through earlier days
+- Correct a food once and later scans use your numbers
+
+There is no build step, account, or server. The log lives in the browser's storage on the phone.
+
+## Put it on your iPhone
+
+The camera needs an `https` address. GitHub Pages provides one:
+
+1. In this repository, open **Settings > Pages**. Under **Build and deployment**, choose **Deploy from a branch**, then `main` and `/ (root)`, and save.
+2. Open the address it gives you in Safari on the iPhone.
+3. Tap **Share > Add to Home Screen**, and use it from that icon.
+
+Add it to the Home Screen before you start logging. Safari and the Home Screen app keep separate storage, and Safari can clear a site's data if you don't visit for a while. Use **Save a backup** at the bottom of the page now and then.
+
+## Work on it
+
+    npm start    # http://localhost:8080 (needs Python 3)
+    npm test     # needs Node 20 or later
+
+| File | What it holds |
+| --- | --- |
+| `nutrition.js` | Barcode checks, food parsing, totals |
+| `app.js` | Screens, camera, storage |
+| `styles.css` | Styling |
+| `vendor/` | [barcode-detector](https://github.com/Sec-ant/barcode-detector) 3.2.6 and its ZXing WebAssembly file (MIT) |
+
+Safari doesn't turn on its built-in barcode reader by default, so the scanner ships with the page.
+
+## Data
+
+Food data comes from [Open Food Facts](https://world.openfoodfacts.org) under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). Volunteers enter it, so some products are missing or incomplete. The page marks nutrients a food doesn't list instead of counting them as zero. Lookups are limited to 15 a minute per connection.
