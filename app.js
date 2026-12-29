@@ -60,51 +60,63 @@ function dayName(key) {
 }
 const plural = (n, word) => `${Number(n.toFixed(2))} ${word}${n === 1 ? '' : 's'}`;
 
-/* ---------- the label ---------- */
+/* ---------- totals ---------- */
 
-function renderLabel(target, subline, entries) {
+const MACROS = [['carbs', 'Carbs'], ['fat', 'Fat'], ['protein', 'Protein']];
+const byKey = Object.fromEntries(NUTRIENTS.map((d) => [d.key, d]));
+
+function renderTotals(summary, list, subline, entries) {
   const { totals, missing } = sumEntries(entries);
   const partial = (k) => missing[k] > 0 && totals[k] !== null;
   const show = (def) => (totals[def.key] === null ? '–' : formatAmount(totals[def.key], def.unit) + (partial(def.key) ? '*' : ''));
+  const percent = (def) => (def.dv && totals[def.key] !== null ? Math.round((totals[def.key] / def.dv) * 100) : null);
+
+  summary.replaceChildren(el('div', { className: 'group summary' },
+    el('div', { className: 'calories' }, el('b', { textContent: show(byKey.calories) }), el('span', { textContent: ' calories' })),
+    el('p', { textContent: subline }),
+    el('div', { className: 'macros' }, ...MACROS.map(([key, label]) => {
+      const fill = el('i');
+      fill.style.width = `${Math.min(100, percent(byKey[key]) ?? 0)}%`;
+      return el('div', { className: key },
+        el('span', { textContent: label }),
+        el('b', { textContent: show(byKey[key]) }),
+        el('div', { className: 'bar', ariaHidden: 'true' }, fill));
+    }))));
 
   const row = (def) => {
-    const tr = el('tr', { className: def.sub ? `sub${def.sub}` : def.micro ? '' : 'main' });
-    const th = el('th', { scope: 'row' }, el('span', { textContent: def.label }), ` ${show(def)}`);
-    if (totals[def.key] === null) th.classList.add('unlisted');
-    const pct = def.dv && totals[def.key] !== null ? `${Math.round((totals[def.key] / def.dv) * 100)}%` : '';
-    tr.append(th, el('td', { textContent: pct }));
-    return tr;
+    const pct = percent(def);
+    return el('tr', { className: def.sub ? `sub${def.sub}` : '' },
+      el('th', { scope: 'row', textContent: def.label }),
+      el('td', { textContent: show(def) }),
+      el('td', { textContent: pct === null ? '' : `${pct}%` }));
   };
-  const [calories, ...rest] = NUTRIENTS;
-  const body = el('tbody', {}, ...rest.filter((d) => !d.micro).map(row));
-  const micro = el('tbody', { className: 'micro' }, ...rest.filter((d) => d.micro).map(row));
-  const head = el('thead', {}, el('tr', {}, el('td'), el('th', { scope: 'col', textContent: '% daily value' })));
-
-  target.replaceChildren(
-    el('div', { className: 'title', textContent: 'Nutrition Facts' }),
-    el('div', { className: 'sub', textContent: subline }),
-    el('div', { className: 'calories' }, 'Calories ', el('b', { textContent: show(calories) })),
-    el('table', {}, head, body, micro),
-  );
+  const head = el('tr', {}, ...['Nutrient', 'Amount', '% daily value'].map((t) => el('th', { scope: 'col', textContent: t })));
+  list.replaceChildren(el('div', { className: 'group' },
+    el('table', {}, el('thead', {}, head), el('tbody', {}, ...NUTRIENTS.slice(1).map(row)))));
   const notes = [];
   if (NUTRIENTS.some((d) => partial(d.key))) notes.push('* Not every food lists this, so the real total may be higher.');
   if (NUTRIENTS.some((d) => totals[d.key] === null)) notes.push('– Not listed.');
-  if (notes.length) target.append(el('div', { className: 'note', textContent: notes.join(' ') }));
+  if (notes.length) list.append(el('p', { className: 'note', textContent: notes.join(' ') }));
 }
 
 function render() {
   const entries = store.days[day] ?? [];
-  $('day-name').textContent = dayName(day);
+  const [y, m, d] = day.split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  $('day-date').textContent = date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+  const name = dayName(day);
+  $('day-name').textContent = /day$/.test(name) ? name : date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   $('next-day').disabled = day >= dateKey(new Date());
-  renderLabel($('day-label'), entries.length ? `${plural(entries.length, 'food')} logged` : 'No foods logged', entries);
+  renderTotals($('day-summary'), $('day-nutrients'), entries.length ? `${plural(entries.length, 'food')} logged` : 'No foods logged', entries);
+  $('food-list').hidden = !entries.length;
   $('empty').hidden = entries.length > 0;
   $('food-list').replaceChildren(...entries.map((entry) => {
     const kcal = entry.food.nutrients.calories;
-    const button = el('button', {},
+    const button = el('button', { className: 'row disclose' },
       el('span', {},
         el('span', { className: 'n', textContent: entry.food.name }),
         el('span', { textContent: `${plural(entry.servings, 'serving')}, ${entry.food.serving} each` })),
-      el('span', { className: 'c', textContent: kcal == null ? '–' : `${formatAmount(kcal * entry.servings, '')} cal` }));
+      el('span', { className: 'c', textContent: kcal == null ? '–' : formatAmount(kcal * entry.servings, ''), ariaLabel: kcal == null ? 'Calories not listed' : `${formatAmount(kcal * entry.servings, '')} calories` }));
     button.onclick = () => openFood(entry.food, entry);
     return el('li', {}, button);
   }));
@@ -141,7 +153,7 @@ function currentServings() {
 function previewFood() {
   const servings = currentServings();
   $('save-entry').disabled = !servings;
-  renderLabel($('food-label'), servings ? `For ${plural(servings, 'serving')}` : 'Enter an amount above zero',
+  renderTotals($('food-summary'), $('food-nutrients'), servings ? `For ${plural(servings, 'serving')}` : 'Enter an amount above zero',
     [{ food: current.food, servings: servings ?? 0 }]);
 }
 function step(direction) {
@@ -196,8 +208,8 @@ $('fix').onclick = () => openForm(current.food, { entry: current.entry, servings
 /* ---------- entering or correcting a food ---------- */
 
 let formContext = null;
-$('nutrient-fields').append(...NUTRIENTS.map((d) => el('label', {},
-  d.label + (d.unit ? ` (${d.unit})` : ''), el('input', { name: d.key, inputMode: 'decimal', autocomplete: 'off' }))));
+$('nutrient-fields').append(...NUTRIENTS.map((d) => el('label', { className: 'row' },
+  d.label + (d.unit ? ` (${d.unit})` : ''), el('input', { name: d.key, inputMode: 'decimal', autocomplete: 'off', placeholder: d.key === 'calories' ? 'Required' : '–' }))));
 
 function openForm(food, { entry = null, servings, title, note = '' }) {
   formContext = { food, entry, servings };
@@ -262,6 +274,7 @@ function renderFoods() {
   $('foods-empty').textContent = all.length
     ? `No match for “${query}”.`
     : 'Foods you scan or enter are saved here, so you only have to do it once.';
+  $('foods-list').hidden = !found.length;
   $('foods-list').replaceChildren(...found.map(({ food, servings }) => {
     const kcal = food.nutrients.calories;
     const amount = plural(servings, 'serving') + (kcal == null ? '' : `, ${formatAmount(kcal * servings, '')} cal`);
@@ -270,7 +283,7 @@ function renderFoods() {
       ...(food.brand ? [el('span', { textContent: food.brand })] : []),
       el('span', { textContent: amount }));
     pick.onclick = () => { $('foods-sheet').close(); openFood(food, null, servings); };
-    const add = el('button', { className: 'add', textContent: 'Add', ariaLabel: `Add ${food.name}, ${amount}` });
+    const add = el('button', { className: 'add', textContent: '+', ariaLabel: `Add ${food.name}, ${amount}` });
     add.onclick = () => {
       logFood(food, servings);
       if (!save()) { $('foods-status').textContent = 'Couldn’t save. Free up space and try again.'; return; }
@@ -285,7 +298,7 @@ $('foods-search').oninput = renderFoods;
 $('my-foods').onclick = () => {
   $('foods-search').value = '';
   $('foods-status').textContent = Object.keys(store.foods).length
-    ? `Tap Add to log the amount shown${dayName(day) === 'Today' ? '' : ` for ${dayName(day)}`}, or tap a name to change it.`
+    ? `Tap + to log the amount shown${dayName(day) === 'Today' ? '' : ` for ${dayName(day)}`}, or tap a name to change it.`
     : '';
   renderFoods();
   $('foods-sheet').showModal();
@@ -436,6 +449,40 @@ $('code-form').onsubmit = (event) => {
 /* ---------- days, backup, startup ---------- */
 
 document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => b.closest('dialog').close(); });
+
+// Pull a sheet down by its top to close it.
+document.querySelectorAll('.sheet').forEach((sheet) => {
+  let start = null;
+  let moved = 0;
+  const end = (closing) => {
+    if (start === null) return;
+    start = null;
+    sheet.classList.remove('dragging');
+    sheet.style.translate = '';
+    if (closing) sheet.close();
+  };
+  sheet.addEventListener('touchstart', (e) => {
+    const top = e.touches[0].clientY - sheet.getBoundingClientRect().top;
+    if (e.touches.length > 1 || top > 72 || sheet.scrollTop > 0 || e.target.closest('button, input')) return;
+    start = e.touches[0].clientY;
+    moved = 0;
+  }, { passive: true });
+  sheet.addEventListener('touchmove', (e) => {
+    if (start === null) return;
+    e.preventDefault();
+    moved = Math.max(0, e.touches[0].clientY - start);
+    sheet.classList.add('dragging');
+    sheet.style.translate = `0 ${moved}px`;
+  }, { passive: false });
+  sheet.addEventListener('touchend', () => end(moved > 110));
+  sheet.addEventListener('touchcancel', () => end(false));
+  // Tapping the dimmed area closes the lists, but never a form someone is filling in.
+  if (sheet.id !== 'form-sheet') {
+    sheet.addEventListener('click', (e) => {
+      if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) sheet.close();
+    });
+  }
+});
 $('prev-day').onclick = () => { day = shiftDate(day, -1); render(); };
 $('next-day').onclick = () => { day = shiftDate(day, 1); render(); };
 

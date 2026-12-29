@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Nutrition</title>
-  <meta name="theme-color" content="#f7c325">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Nutrition">
   <link rel="manifest" href="manifest.webmanifest">
@@ -15,29 +16,41 @@
 <body>
   <main>
     <nav class="day" aria-label="Day">
-      <button id="prev-day" aria-label="Previous day">‹</button>
-      <h1 id="day-name"></h1>
-      <button id="next-day" aria-label="Next day">›</button>
+      <div>
+        <p id="day-date"></p>
+        <h1 id="day-name"></h1>
+      </div>
+      <button id="prev-day" class="round" aria-label="Previous day"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg></button>
+      <button id="next-day" class="round" aria-label="Next day"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5L16 12l-6.5 6.5"/></svg></button>
     </nav>
 
-    <section id="day-label" class="label" aria-label="Daily total"></section>
+    <section id="day-summary" aria-label="Daily total"></section>
 
-    <section class="foods">
-      <h2>What you ate</h2>
-      <ul id="food-list"></ul>
-      <p id="empty">Nothing logged yet. Scan a barcode, or pick something from My foods.</p>
+    <section>
+      <h2 class="section">Foods</h2>
+      <ul id="food-list" class="group"></ul>
+      <p id="empty" class="group">Nothing logged yet. Scan a barcode, or pick something from My foods.</p>
+    </section>
+
+    <section>
+      <h2 class="section">Nutrients</h2>
+      <div id="day-nutrients"></div>
     </section>
 
     <footer>
+      <h2 class="section">Backup</h2>
+      <div class="group">
+        <button class="row action" id="export">Save a backup</button>
+        <label class="row action">Restore a backup<input type="file" id="import" accept="application/json,.json"></label>
+      </div>
       <p>Your log is stored only on this device. Save a backup now and then.</p>
-      <p><button class="link" id="export">Save a backup</button> <label class="link">Restore a backup<input type="file" id="import" accept="application/json,.json"></label></p>
       <p>Food data from <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">Open Database License</a>. Volunteers enter it, so check it against the package. Daily values are the FDA's for adults.</p>
     </footer>
   </main>
 
   <div class="actions">
-    <button class="primary" id="scan">Scan barcode</button>
-    <button class="secondary" id="my-foods">My foods</button>
+    <button class="primary" id="scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5.5A2.5 2.5 0 0 1 5.5 3H8M16 3h2.5A2.5 2.5 0 0 1 21 5.5V8M21 16v2.5a2.5 2.5 0 0 1-2.5 2.5H16M8 21H5.5A2.5 2.5 0 0 1 3 18.5V16M8 8v8M12 8v8M16 8v8"/></svg>Scan barcode</button>
+    <button class="glass" id="my-foods">My foods</button>
   </div>
 
   <dialog id="scanner" aria-label="Scan barcode">
@@ -45,7 +58,7 @@
     <div class="guide" aria-hidden="true"></div>
     <div class="scan-top">
       <button id="torch" hidden aria-pressed="false">Light</button>
-      <button data-close>Cancel</button>
+      <button type="button" class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
     <div class="scan-bottom">
       <p id="scan-status" role="status"></p>
@@ -58,49 +71,49 @@
 
   <dialog id="foods-sheet" class="sheet" aria-labelledby="foods-title">
     <div class="foods-top">
-      <header><h2 id="foods-title">My foods</h2><button data-close>Done</button></header>
+      <header><h2 id="foods-title">My foods</h2><button type="button" class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
       <p id="foods-status" role="status"></p>
       <input id="foods-search" type="search" autocomplete="off" placeholder="Search my foods" aria-label="Search my foods">
     </div>
-    <ul id="foods-list"></ul>
+    <ul id="foods-list" class="group"></ul>
     <p id="foods-empty"></p>
-    <button class="secondary" id="enter">Enter a food by hand</button>
+    <button class="row action group" id="enter">Enter a food by hand</button>
   </dialog>
 
   <dialog id="food-sheet" class="sheet" aria-labelledby="food-name">
-    <header><h2 id="food-name"></h2><button data-close>Cancel</button></header>
+    <header><h2 id="food-name"></h2><button type="button" class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
     <p id="food-meta"></p>
-    <div class="amount">
+    <div class="amount group">
       <label for="amount">Amount eaten</label>
-      <div>
-        <button id="less" aria-label="Less">−</button>
+      <div class="amount-value">
         <input id="amount" inputmode="decimal" autocomplete="off">
-        <button id="more" aria-label="More">+</button>
         <select id="amount-unit" aria-label="Unit"></select>
       </div>
+      <div class="stepper"><button id="less" aria-label="Less">−</button><button id="more" aria-label="More">+</button></div>
     </div>
-    <button class="primary" id="save-entry"></button>
-    <div id="food-label" class="label"></div>
-    <div class="sheet-actions">
-      <button class="link" id="fix">Correct these numbers</button>
-      <button class="link danger" id="remove">Remove from this day</button>
-      <button class="link danger" id="forget">Forget this food</button>
+    <button class="primary wide" id="save-entry"></button>
+    <div id="food-summary"></div>
+    <div id="food-nutrients"></div>
+    <div class="group">
+      <button class="row action" id="fix">Correct these numbers</button>
+      <button class="row action danger" id="remove">Remove from this day</button>
+      <button class="row action danger" id="forget">Forget this food</button>
     </div>
   </dialog>
 
   <dialog id="form-sheet" class="sheet" aria-labelledby="form-title">
     <form id="food-form" novalidate>
-      <header><h2 id="form-title"></h2><button type="button" data-close>Cancel</button></header>
+      <header><h2 id="form-title"></h2><button type="button" class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
       <p id="form-note"></p>
-      <label class="field">Food name<input name="name" autocomplete="off"></label>
-      <div class="pair">
-        <label class="field">Serving size<input name="serving" autocomplete="off" placeholder="1 cup"></label>
-        <label class="field">Serving weight (g)<input name="servingAmount" inputmode="decimal" autocomplete="off" placeholder="Optional"></label>
+      <div class="group fields">
+        <label class="row">Name<input name="name" autocomplete="off" placeholder="Required"></label>
+        <label class="row">Serving size<input name="serving" autocomplete="off" placeholder="1 cup"></label>
+        <label class="row">Serving weight (g)<input name="servingAmount" inputmode="decimal" autocomplete="off" placeholder="Optional"></label>
       </div>
       <p>Amounts per serving, from the package. Leave blank anything it doesn't list.</p>
-      <div id="nutrient-fields"></div>
+      <div id="nutrient-fields" class="group fields"></div>
       <p id="form-error" role="alert"></p>
-      <div class="sheet-actions"><button class="primary">Continue</button></div>
+      <button class="primary wide">Continue</button>
     </form>
   </dialog>
 
