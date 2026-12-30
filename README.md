@@ -8,6 +8,7 @@ A web page for iPhone that scans a food's barcode, looks up its nutrition, and a
 - Looks like an iOS app, in light and dark mode
 - Add anything you've had before from **My foods**, with one tap at the amount you last ate
 - See a food's Nutri-Score (A to E) and how processed it is (NOVA)
+- Combine foods into a meal and log it all at once, in any portion
 - Correct a food once and later scans use your numbers
 
 There is no build step, account, or server. The log lives in the browser's storage on the phone.

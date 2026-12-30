@@ -1,7 +1,7 @@
 import {
   NUTRIENTS, normalizeBarcode, parseProduct, sumEntries, formatAmount, toNumber, dateKey, shiftDate,
   foodKey, findHandEntered, rememberLooseFoods, listFoods, searchFoods,
-  NOVA, parseGrades, needsGrades,
+  NOVA, parseGrades, needsGrades, mealItems, groupEntries,
 } from './nutrition.js';
 
 const $ = (id) => document.getElementById(id);
@@ -13,14 +13,16 @@ function validStore(s) {
   const okFood = (f) => f && typeof f.name === 'string' && f.nutrients && typeof f.nutrients === 'object';
   return s && typeof s.days === 'object' && s.days && typeof s.foods === 'object' && s.foods
     && Object.values(s.foods).every(okFood)
+    && Object.values(s.meals ?? {}).every((m) => m?.id && typeof m.name === 'string' && Array.isArray(m.items)
+      && m.items.every((i) => i?.servings > 0 && okFood(i.food)))
     && Object.values(s.days).every((d) => Array.isArray(d) && d.every((e) => e?.id && e.servings > 0 && okFood(e.food)));
 }
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(STORE));
-    if (validStore(s)) return s;
+    if (validStore(s)) return { ...s, meals: s.meals ?? {} };
   } catch { /* first run or unreadable: start empty */ }
-  return { days: {}, foods: {} };
+  return { days: {}, foods: {}, meals: {} };
 }
 function save() {
   try {
@@ -141,7 +143,9 @@ function render() {
   renderTotals($('day-summary'), $('day-nutrients'), entries.length ? `${plural(entries.length, 'food')} logged` : 'No foods logged', entries);
   $('food-list').hidden = !entries.length;
   $('empty').hidden = entries.length > 0;
-  $('food-list').replaceChildren(...entries.map((entry) => {
+  $('save-as-meal').hidden = entries.filter((e) => !e.meal).length < 2;
+  $('food-list').replaceChildren(...groupEntries(entries).map(({ entry, meal, entries: eaten }) => {
+    if (meal) return mealRow(meal, eaten);
     const kcal = entry.food.nutrients.calories;
     const button = el('button', { className: 'row disclose' },
       el('span', {},
@@ -152,11 +156,27 @@ function render() {
     button.onclick = () => openFood(entry.food, entry);
     return el('li', {}, button);
   }));
+  if ($('meal-sheet').open && shownMeal.log) renderMealSheet();
+}
+function mealRow(meal, eaten) {
+  const { totals } = sumEntries(eaten);
+  const kcal = totals.calories === null ? '–' : formatAmount(totals.calories, '');
+  const button = el('button', { className: 'row disclose' },
+    el('span', {},
+      el('span', { className: 'n', textContent: meal.name }),
+      el('span', { className: 'clamp', textContent: eaten.map((e) => e.food.name).join(', ') })),
+    el('span', { className: 'c', textContent: kcal, ariaLabel: `${kcal} calories` }));
+  button.onclick = () => openMeal({ name: meal.name, log: meal.log });
+  return el('li', {}, button);
 }
 
 /* ---------- amount sheet ---------- */
 
-let current = null; // { food, entry } being added or edited
+// { food, entry } being added or edited. While the meal editor is open underneath,
+// `entry` is one of the draft's items and saving goes to the draft, not the day.
+let current = null;
+const forMeal = () => $('meal-editor').open;
+const addLabel = () => (day === dateKey(new Date()) ? 'Add to today' : `Add to ${dayName(day)}`);
 
 function lastServings(food) {
   const key = foodKey(food);
@@ -170,9 +190,10 @@ function openFood(food, entry = null, servings = entry?.servings ?? lastServings
     el('option', { value: 'servings', textContent: 'servings' }),
     ...(food.servingAmount ? [el('option', { value: 'weight', textContent: food.servingUnit === 'ml' ? 'ml' : 'grams' })] : []));
   $('amount').value = Number(servings.toFixed(2));
-  $('save-entry').textContent = entry ? 'Save changes' : day === dateKey(new Date()) ? 'Add to today' : `Add to ${dayName(day)}`;
+  $('save-entry').textContent = entry ? 'Save changes' : forMeal() ? 'Add to meal' : addLabel();
   $('remove').hidden = !entry;
-  $('forget').hidden = Boolean(entry) || !store.foods[foodKey(food)];
+  $('remove').textContent = forMeal() ? 'Remove from this meal' : 'Remove from this day';
+  $('forget').hidden = forMeal() || Boolean(entry) || !store.foods[foodKey(food)];
   renderGrades(food);
   previewFood();
   if (!$('food-sheet').open) $('food-sheet').showModal();
@@ -206,14 +227,21 @@ $('amount-unit').onchange = () => {
   $('amount').value = Number(($('amount-unit').value === 'weight' ? n * per : n / per).toFixed(2));
   previewFood();
 };
-function logFood(food, servings) {
-  (store.days[day] ??= []).push({ id: newId(), food, servings });
+function logFood(food, servings, meal) {
+  (store.days[day] ??= []).push({ id: newId(), food, servings, ...(meal && { meal }) });
   navigator.storage?.persist?.();
 }
 $('save-entry').onclick = () => {
   const servings = currentServings();
   if (!servings) return;
   const { food, entry } = current;
+  if (forMeal()) {
+    if (entry) Object.assign(entry, { food, servings });
+    else addToDraft(food, servings);
+    $('food-sheet').close();
+    renderDraft();
+    return;
+  }
   if (entry) Object.assign(entry, { food, servings });
   else logFood(food, servings);
   const saved = save();
@@ -222,6 +250,12 @@ $('save-entry').onclick = () => {
   if (saved) toast(entry ? 'Changes saved' : `Added ${food.name}`);
 };
 $('remove').onclick = () => {
+  if (forMeal()) {
+    draft.items = draft.items.filter((i) => i !== current.entry);
+    $('food-sheet').close();
+    renderDraft();
+    return;
+  }
   store.days[day] = store.days[day].filter((e) => e !== current.entry);
   const saved = save();
   $('food-sheet').close();
@@ -303,7 +337,18 @@ $('enter').onclick = () => {
 
 /* ---------- my foods ---------- */
 
+let picking = false; // choosing foods for the meal being edited
+let tab = 'foods';
+
 function renderFoods() {
+  const meals = tab === 'meals' && !picking;
+  $('tab-foods').setAttribute('aria-pressed', String(!meals));
+  $('tab-meals').setAttribute('aria-pressed', String(meals));
+  $('foods-search').placeholder = meals ? 'Search my meals' : 'Search my foods';
+  $('foods-search').ariaLabel = $('foods-search').placeholder;
+  $('enter').hidden = meals;
+  $('new-meal').hidden = !meals;
+  if (meals) { renderMeals(); return; }
   const all = listFoods(store);
   const query = $('foods-search').value.trim();
   const found = searchFoods(all, query);
@@ -323,25 +368,225 @@ function renderFoods() {
     pick.onclick = () => { $('foods-sheet').close(); openFood(food, null, servings); };
     const add = el('button', { className: 'add', textContent: '+', ariaLabel: `Add ${food.name}, ${amount}` });
     add.onclick = () => {
+      if (picking) {
+        addToDraft(food, servings);
+        renderDraft();
+        $('foods-status').textContent = `Added ${food.name} to the meal.`;
+        return;
+      }
       logFood(food, servings);
       if (!save()) { $('foods-status').textContent = 'Couldn’t save. Free up space and try again.'; return; }
       render();
-      const { totals } = sumEntries(store.days[day]);
-      $('foods-status').textContent = `Added ${food.name}. ${dayName(day)}: ${formatAmount(totals.calories ?? 0, '')} calories.`;
+      sayAdded(food.name);
     };
     return el('li', {}, pick, ...gradeBadge(food), add);
   }));
 }
 $('foods-search').oninput = renderFoods;
-$('my-foods').onclick = () => {
+function sayAdded(name) {
+  const { totals } = sumEntries(store.days[day]);
+  $('foods-status').textContent = `Added ${name}. ${dayName(day)}: ${formatAmount(totals.calories ?? 0, '')} calories.`;
+}
+function sayHowTo() {
+  const some = Object.keys(tab === 'meals' && !picking ? store.meals : store.foods).length;
+  const where = picking ? ' to the meal' : dayName(day) === 'Today' ? '' : ` for ${dayName(day)}`;
+  $('foods-status').textContent = !some ? ''
+    : tab === 'meals' && !picking ? `Tap + to log a whole meal${where}, or tap a name to see it.`
+      : `Tap + to ${picking ? 'add' : 'log'} the amount shown${where}, or tap a name to change it.`;
+}
+function openFoods({ pick = false, show = tab, status = '' } = {}) {
+  picking = pick;
+  tab = show;
+  $('foods-title').textContent = pick ? 'Add to meal' : 'My foods';
+  $('foods-tabs').hidden = pick;
   $('foods-search').value = '';
-  $('foods-status').textContent = Object.keys(store.foods).length
-    ? `Tap + to log the amount shown${dayName(day) === 'Today' ? '' : ` for ${dayName(day)}`}, or tap a name to change it.`
-    : '';
+  sayHowTo();
+  if (status) $('foods-status').textContent = status;
   renderFoods();
   $('foods-sheet').showModal();
-  $('foods-title').parentElement.querySelector('button').blur();
+  $('foods-sheet').querySelector('[data-close]').blur();
   $('foods-sheet').scrollTop = 0;
+}
+$('my-foods').onclick = () => openFoods();
+for (const name of ['foods', 'meals']) {
+  $(`tab-${name}`).onclick = () => {
+    tab = name;
+    $('foods-search').value = '';
+    sayHowTo();
+    renderFoods();
+    $('foods-sheet').scrollTop = 0;
+  };
+}
+
+/* ---------- meals ---------- */
+
+function renderMeals() {
+  const all = Object.values(store.meals).sort((a, b) => a.name.localeCompare(b.name));
+  const query = $('foods-search').value.trim();
+  const found = searchFoods(all.map((meal) => ({ meal, food: meal })), query);
+  $('foods-search').hidden = !all.length;
+  $('foods-empty').hidden = found.length > 0;
+  $('foods-empty').textContent = all.length
+    ? `No match for “${query}”.`
+    : 'Combine foods you eat together into a meal, then log them all at once.';
+  $('foods-list').hidden = !found.length;
+  $('foods-list').replaceChildren(...found.map(({ meal }) => {
+    const items = mealItems(meal, store.foods);
+    const { totals } = sumEntries(items);
+    const amount = plural(items.length, 'food') + (totals.calories === null ? '' : `, ${formatAmount(totals.calories, '')} cal`);
+    const pick = el('button', { className: 'pick' },
+      el('span', { className: 'n', textContent: meal.name }),
+      el('span', { className: 'clamp', textContent: items.map((i) => i.food.name).join(', ') }),
+      el('span', { textContent: amount }));
+    pick.onclick = () => { $('foods-sheet').close(); openMeal({ meal }); };
+    const add = el('button', { className: 'add', textContent: '+', ariaLabel: `Add ${meal.name}, ${amount}` });
+    add.onclick = () => {
+      if (!logMeal(meal, 1)) { $('foods-status').textContent = 'Couldn’t save. Free up space and try again.'; return; }
+      sayAdded(meal.name);
+    };
+    return el('li', {}, pick, add);
+  }));
+}
+
+function logMeal(meal, portion) {
+  const tag = { log: newId(), name: meal.name };
+  for (const { food, servings } of mealItems(meal, store.foods, portion)) logFood(food, servings, tag);
+  const saved = save();
+  render();
+  return saved;
+}
+
+// Shows a saved meal ({ meal }) ready to log, or one already logged on this day ({ name, log }).
+let shownMeal = {};
+function openMeal(shown) {
+  shownMeal = shown;
+  $('portion').value = 1;
+  renderMealSheet();
+  $('meal-sheet').showModal();
+  $('meal-sheet').scrollTop = 0;
+}
+function renderMealSheet() {
+  const { meal, log } = shownMeal;
+  const portion = toNumber($('portion').value);
+  const items = log
+    ? (store.days[day] ?? []).filter((e) => e.meal?.log === log)
+    : mealItems(meal, store.foods, portion ?? 0);
+  if (!items.length) { $('meal-sheet').close(); return; }
+  $('meal-name').textContent = log ? shownMeal.name : meal.name;
+  $('meal-log').hidden = Boolean(log);
+  $('edit-meal').hidden = Boolean(log);
+  $('delete-meal').hidden = Boolean(log);
+  $('remove-meal').hidden = !log;
+  $('log-meal').textContent = addLabel();
+  $('log-meal').disabled = !portion;
+  renderTotals($('meal-summary'), $('meal-nutrients'), plural(items.length, 'food'), items);
+  $('meal-items').replaceChildren(...items.map((item) => {
+    const kcal = item.food.nutrients.calories;
+    const parts = [
+      el('span', {},
+        el('span', { className: 'n', textContent: item.food.name }),
+        el('span', { textContent: `${plural(item.servings, 'serving')}, ${item.food.serving} each` })),
+      ...gradeBadge(item.food),
+      el('span', { className: 'c', textContent: kcal == null ? '–' : formatAmount(kcal * item.servings, '') }),
+    ];
+    if (!log) return el('li', {}, el('div', { className: 'row' }, ...parts));
+    const button = el('button', { className: 'row disclose' }, ...parts);
+    button.onclick = () => openFood(item.food, item);
+    return el('li', {}, button);
+  }));
+}
+$('portion').oninput = renderMealSheet;
+$('portion').onfocus = (e) => e.target.select();
+const stepPortion = (by) => {
+  $('portion').value = Math.max(0.5, Number(((toNumber($('portion').value) ?? 0) + by).toFixed(2)));
+  renderMealSheet();
+};
+$('portion-less').onclick = () => stepPortion(-0.5);
+$('portion-more').onclick = () => stepPortion(0.5);
+$('log-meal').onclick = () => {
+  const portion = toNumber($('portion').value);
+  if (!portion) return;
+  const saved = logMeal(shownMeal.meal, portion);
+  $('meal-sheet').close();
+  if (saved) toast(`Added ${shownMeal.meal.name}`);
+};
+$('remove-meal').onclick = () => {
+  const { name, log } = shownMeal;
+  $('meal-sheet').close();
+  store.days[day] = store.days[day].filter((e) => e.meal?.log !== log);
+  const saved = save();
+  render();
+  if (saved) toast(`Removed ${name}`);
+};
+$('delete-meal').onclick = () => {
+  const { meal } = shownMeal;
+  if (!confirm(`Delete ${meal.name}? Days you already logged it keep it.`)) return;
+  delete store.meals[meal.id];
+  const saved = save();
+  $('meal-sheet').close();
+  if (saved) toast(`Deleted ${meal.name}`);
+};
+$('edit-meal').onclick = () => {
+  $('meal-sheet').close();
+  openEditor(shownMeal.meal);
+};
+
+/* ---------- building a meal ---------- */
+
+let draft = null; // { id, items }, a copy until it is saved
+let draftStart = '';
+const draftState = () => JSON.stringify([$('draft-name').value.trim(), draft.items.map((i) => [foodKey(i.food), i.servings])]);
+
+function openEditor({ id = null, name = '', items = [] }) {
+  draft = { id, items: [] };
+  for (const { food, servings } of mealItems({ items }, store.foods)) addToDraft(food, servings);
+  $('editor-title').textContent = id ? 'Edit meal' : 'New meal';
+  $('draft-name').value = name;
+  $('draft-error').textContent = '';
+  draftStart = draftState();
+  renderDraft();
+  $('meal-editor').showModal();
+  $('meal-editor').querySelector('[data-close]').blur();
+  $('meal-editor').scrollTop = 0;
+}
+function addToDraft(food, servings) {
+  const same = draft.items.find((i) => foodKey(i.food) === foodKey(food));
+  if (same) Object.assign(same, { food, servings: same.servings + servings });
+  else draft.items.push({ food, servings });
+}
+function renderDraft() {
+  $('draft-items').hidden = !draft.items.length;
+  $('draft-items').replaceChildren(...draft.items.map((item) => {
+    const remove = el('button', { className: 'minus', ariaLabel: `Remove ${item.food.name}` });
+    remove.onclick = () => { draft.items = draft.items.filter((i) => i !== item); renderDraft(); };
+    const kcal = item.food.nutrients.calories;
+    const edit = el('button', { className: 'row disclose' },
+      el('span', {},
+        el('span', { className: 'n', textContent: item.food.name }),
+        el('span', { textContent: `${plural(item.servings, 'serving')}, ${item.food.serving} each` })),
+      el('span', { className: 'c', textContent: kcal == null ? '–' : formatAmount(kcal * item.servings, '') }));
+    edit.onclick = () => openFood(item.food, item);
+    return el('li', {}, remove, edit);
+  }));
+  const { totals } = sumEntries(draft.items);
+  $('draft-total').textContent = draft.items.length
+    ? `${plural(draft.items.length, 'food')}, ${formatAmount(totals.calories ?? 0, '')} calories in all.`
+    : 'Add the foods that make up this meal.';
+  if (draft.items.length) $('draft-error').textContent = '';
+}
+$('draft-scan').onclick = () => $('scan').click();
+$('draft-pick').onclick = () => openFoods({ pick: true });
+$('new-meal').onclick = () => { $('foods-sheet').close(); openEditor({}); };
+$('save-as-meal').onclick = () => openEditor({ items: store.days[day].filter((e) => !e.meal) });
+$('save-meal').onclick = () => {
+  const name = $('draft-name').value.trim();
+  if (!name) { $('draft-error').textContent = 'Give the meal a name.'; $('draft-name').focus(); return; }
+  if (!draft.items.length) { $('draft-error').textContent = 'Add at least one food.'; return; }
+  const id = draft.id ?? `meal-${newId()}`;
+  store.meals[id] = { id, name, items: draft.items };
+  const saved = save();
+  $('meal-editor').close();
+  openFoods({ show: 'meals', status: saved ? `Saved ${name}. Tap + to log it.` : 'Couldn’t save. Free up space and try again.' });
 };
 
 /* ---------- looking up a barcode ---------- */
@@ -514,7 +759,13 @@ $('code-form').onsubmit = (event) => {
 
 /* ---------- days, backup, startup ---------- */
 
-document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => b.closest('dialog').close(); });
+document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => dismiss(b.closest('dialog')); });
+// Closing the meal editor with unsaved changes asks first.
+function dismiss(dialog) {
+  if (dialog.id === 'meal-editor' && draftState() !== draftStart && !confirm('Discard your changes to this meal?')) return;
+  dialog.close();
+}
+$('meal-editor').addEventListener('cancel', (e) => { e.preventDefault(); dismiss($('meal-editor')); });
 
 // Pull a sheet down by its top to close it.
 document.querySelectorAll('.sheet').forEach((sheet) => {
@@ -525,7 +776,7 @@ document.querySelectorAll('.sheet').forEach((sheet) => {
     start = null;
     sheet.classList.remove('dragging');
     sheet.style.translate = '';
-    if (closing) sheet.close();
+    if (closing) dismiss(sheet);
   };
   sheet.addEventListener('touchstart', (e) => {
     const top = e.touches[0].clientY - sheet.getBoundingClientRect().top;
@@ -543,7 +794,7 @@ document.querySelectorAll('.sheet').forEach((sheet) => {
   sheet.addEventListener('touchend', () => end(moved > 110));
   sheet.addEventListener('touchcancel', () => end(false));
   // Tapping the dimmed area closes the lists, but never a form someone is filling in.
-  if (sheet.id !== 'form-sheet') {
+  if (!['form-sheet', 'meal-editor'].includes(sheet.id)) {
     sheet.addEventListener('click', (e) => {
       if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) sheet.close();
     });
@@ -586,6 +837,7 @@ $('import').onchange = async (event) => {
     store.days[key] = [...(store.days[key] ?? []), ...entries.filter((e) => !have.has(e.id))];
   }
   store.foods = { ...data.foods, ...store.foods };
+  store.meals = { ...data.meals, ...store.meals };
   rememberLooseFoods(store, newFoodId);
   if (save()) toast('Backup restored');
   render();

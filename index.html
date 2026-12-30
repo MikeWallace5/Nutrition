@@ -27,7 +27,7 @@
     <section id="day-summary" aria-label="Daily total"></section>
 
     <section>
-      <h2 class="section">Foods</h2>
+      <div class="section-row"><h2 class="section">Foods</h2><button id="save-as-meal" class="text">Save as meal</button></div>
       <ul id="food-list" class="group"></ul>
       <p id="empty" class="group">Nothing logged yet. Scan a barcode, or pick something from My foods.</p>
     </section>
@@ -73,11 +73,54 @@
     <div class="foods-top">
       <header><h2 id="foods-title">My foods</h2><button type="button" class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
       <p id="foods-status" role="status"></p>
+      <div class="segments" id="foods-tabs">
+        <button id="tab-foods" aria-pressed="true">Foods</button>
+        <button id="tab-meals" aria-pressed="false">Meals</button>
+      </div>
       <input id="foods-search" type="search" autocomplete="off" placeholder="Search my foods" aria-label="Search my foods">
     </div>
     <ul id="foods-list" class="group"></ul>
     <p id="foods-empty"></p>
     <button class="row action group" id="enter">Enter a food by hand</button>
+    <button class="row action group" id="new-meal">New meal</button>
+  </dialog>
+
+  <dialog id="meal-sheet" class="sheet" aria-labelledby="meal-name">
+    <header><h2 id="meal-name"></h2><button type="button" class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+    <div id="meal-log">
+      <div class="amount group">
+        <label for="portion">Amount eaten</label>
+        <div class="amount-value"><input id="portion" inputmode="decimal" autocomplete="off"><span>× this meal</span></div>
+        <div class="stepper"><button id="portion-less" aria-label="Less">−</button><button id="portion-more" aria-label="More">+</button></div>
+      </div>
+      <button class="primary wide" id="log-meal"></button>
+    </div>
+    <div id="meal-summary"></div>
+    <h2 class="section">Foods</h2>
+    <ul id="meal-items" class="group"></ul>
+    <h2 class="section">Nutrients</h2>
+    <div id="meal-nutrients"></div>
+    <div class="group">
+      <button class="row action" id="edit-meal">Edit meal</button>
+      <button class="row action danger" id="delete-meal">Delete meal</button>
+      <button class="row action danger" id="remove-meal">Remove from this day</button>
+    </div>
+  </dialog>
+
+  <dialog id="meal-editor" class="sheet" aria-labelledby="editor-title">
+    <header><h2 id="editor-title"></h2><button type="button" class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+    <div class="group fields">
+      <label class="row">Name<input id="draft-name" autocomplete="off" placeholder="Breakfast"></label>
+    </div>
+    <h2 class="section">Foods</h2>
+    <ul id="draft-items" class="group"></ul>
+    <div class="group">
+      <button class="row action" id="draft-scan">Scan a food</button>
+      <button class="row action" id="draft-pick">Choose from My foods</button>
+    </div>
+    <p id="draft-total" class="note"></p>
+    <p id="draft-error" role="alert"></p>
+    <button class="primary wide" id="save-meal">Save meal</button>
   </dialog>
 
   <dialog id="food-sheet" class="sheet" aria-labelledby="food-name">

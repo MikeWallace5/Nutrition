@@ -161,14 +161,38 @@ export function rememberLooseFoods(store, makeId) {
 // Every remembered food, most recently logged first, with the amount last eaten.
 export function listFoods(store) {
   const last = {};
+  const own = {}; // amounts eaten on their own, which beat amounts eaten in a meal
   for (const entry of Object.values(store.days).flat()) {
     const key = foodKey(entry.food);
     const at = parseInt(entry.id, 10) || 0; // ids start with the time they were logged
-    if (key && (!last[key] || at >= last[key].at)) last[key] = { at, servings: entry.servings };
+    if (!key) continue;
+    if (!last[key] || at >= last[key].at) last[key] = { at, servings: entry.servings };
+    if (!entry.meal && (!own[key] || at >= own[key].at)) own[key] = { at, servings: entry.servings };
   }
+  for (const key of Object.keys(own)) last[key].servings = own[key].servings;
   return Object.entries(store.foods)
     .map(([key, food]) => ({ key, food, at: 0, servings: 1, ...last[key] }))
     .sort((a, b) => b.at - a.at || a.food.name.localeCompare(b.food.name));
+}
+
+// A meal's foods at a given portion, using the latest numbers for foods still remembered.
+export function mealItems(meal, foods, portion = 1) {
+  return meal.items.map(({ food, servings }) => ({
+    food: foods[foodKey(food)] ?? food,
+    servings: servings * portion,
+  }));
+}
+
+// Folds a day's entries into rows: a single food, or a meal with the entries logged as part of it.
+export function groupEntries(entries) {
+  const rows = [];
+  const meals = {};
+  for (const entry of entries) {
+    if (!entry.meal) rows.push({ entry });
+    else if (meals[entry.meal.log]) meals[entry.meal.log].entries.push(entry);
+    else rows.push(meals[entry.meal.log] = { meal: entry.meal, entries: [entry] });
+  }
+  return rows;
 }
 
 export function searchFoods(list, query) {

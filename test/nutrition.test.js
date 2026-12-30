@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeBarcode, expandUpcE, parseProduct, sumEntries, shiftDate, toNumber, listFoods, searchFoods, rememberLooseFoods, parseGrades, needsGrades } from '../nutrition.js';
+import { normalizeBarcode, expandUpcE, parseProduct, sumEntries, shiftDate, toNumber, listFoods, searchFoods, rememberLooseFoods, parseGrades, needsGrades, mealItems, groupEntries } from '../nutrition.js';
 
 test('barcodes: UPC-A becomes EAN-13, bad check digits are rejected', () => {
   assert.equal(normalizeBarcode('036000291452'), '0036000291452');
@@ -93,4 +93,29 @@ test('grades: which saved foods to look up', () => {
   assert.equal(needsGrades({ code: '1', grades: { nutri: null, nova: 4, at: 0 } }, 10 * day), false);
   assert.equal(needsGrades({ code: '1', grades: { nutri: null, nova: 4, at: 0 } }, 31 * day), true);
   assert.equal(needsGrades({ code: '1', grades: { nutri: 'a', nova: 1, at: 0 } }, 99 * day), false);
+});
+
+test('meals: scale by portion and use corrected numbers', () => {
+  const old = { code: '1', name: 'Oats', nutrients: { calories: 100 } };
+  const fixed = { ...old, nutrients: { calories: 150 } };
+  const gone = { id: 'own-1', name: 'Honey', nutrients: { calories: 60 } };
+  const meal = { items: [{ food: old, servings: 2 }, { food: gone, servings: 1 }] };
+  const { totals } = sumEntries(mealItems(meal, { 1: fixed }, 0.5));
+  assert.equal(totals.calories, 180);
+});
+
+test('meals: a logged meal is one row, and two of the same meal are two rows', () => {
+  const e = (id, log) => ({ id, meal: log && { log, name: 'Breakfast' } });
+  const rows = groupEntries([e('1'), e('2', 'a'), e('3', 'a'), e('4'), e('5', 'b')]);
+  assert.deepEqual(rows.map((r) => r.entries?.length ?? 0), [0, 2, 0, 1]);
+});
+
+test('my foods: an amount eaten in a meal does not replace the usual amount', () => {
+  const milk = { code: '1', name: 'Milk', nutrients: {} };
+  const store = { foods: { 1: milk }, days: { d: [
+    { id: '100-a', food: milk, servings: 1 },
+    { id: '200-b', food: milk, servings: 0.25, meal: { log: 'x', name: 'Oatmeal' } },
+  ] } };
+  assert.equal(listFoods(store)[0].servings, 1);
+  assert.equal(listFoods(store)[0].at, 200);
 });
