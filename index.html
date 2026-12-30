@@ -44,7 +44,7 @@
         <label class="row action">Restore a backup<input type="file" id="import" accept="application/json,.json"></label>
       </div>
       <p>Your log is stored only on this device. Save a backup now and then.</p>
-      <p>Food data and grades from <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">Open Database License</a>. Volunteers enter it, so check it against the package. Daily values are the FDA's for adults.</p>
+      <p>Produce data from the USDA National Nutrient Database, Release 28. Other food data and grades from <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">Open Database License</a>. Volunteers enter it, so check it against the package. Daily values are the FDA's for adults.</p>
     </footer>
   </main>
 
@@ -63,7 +63,7 @@
     <div class="scan-bottom">
       <p id="scan-status" role="status"></p>
       <form id="code-form">
-        <input id="code" inputmode="numeric" autocomplete="off" placeholder="Or type the number" aria-label="Barcode number">
+        <input id="code" inputmode="numeric" autocomplete="off" placeholder="Barcode or PLU number" aria-label="Barcode or PLU number">
         <button>Look up</button>
       </form>
     </div>
@@ -72,17 +72,31 @@
   <dialog id="foods-sheet" class="sheet" aria-labelledby="foods-title">
     <div class="foods-top">
       <header><h2 id="foods-title">My foods</h2><button type="button" class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
-      <p id="foods-status" role="status"></p>
+      <p id="foods-status" class="status" role="status"></p>
       <div class="segments" id="foods-tabs">
         <button id="tab-foods" aria-pressed="true">Foods</button>
         <button id="tab-meals" aria-pressed="false">Meals</button>
       </div>
-      <input id="foods-search" type="search" autocomplete="off" placeholder="Search my foods" aria-label="Search my foods">
+      <input id="foods-search" class="search" type="search" autocomplete="off" placeholder="Search my foods" aria-label="Search my foods">
     </div>
-    <ul id="foods-list" class="group"></ul>
-    <p id="foods-empty"></p>
-    <button class="row action group" id="enter">Enter a food by hand</button>
+    <ul id="foods-list" class="group pick-list"></ul>
+    <p id="foods-empty" class="message"></p>
+    <div class="group" id="foods-more">
+      <button class="row action" id="find-produce">Look up produce</button>
+      <button class="row action" id="enter">Enter a food by hand</button>
+    </div>
     <button class="row action group" id="new-meal">New meal</button>
+  </dialog>
+
+  <dialog id="produce-sheet" class="sheet" aria-labelledby="produce-title">
+    <div class="foods-top">
+      <header><h2 id="produce-title">Produce</h2><button type="button" class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+      <p id="produce-status" class="status" role="status"></p>
+      <input id="produce-search" class="search" type="search" autocomplete="off" placeholder="PLU number or name" aria-label="PLU number or name">
+    </div>
+    <ul id="produce-list" class="group pick-list"></ul>
+    <p id="produce-message" class="message"></p>
+    <button class="row action group" id="produce-enter">Enter its nutrition</button>
   </dialog>
 
   <dialog id="meal-sheet" class="sheet" aria-labelledby="meal-name">
@@ -116,6 +130,7 @@
     <ul id="draft-items" class="group"></ul>
     <div class="group">
       <button class="row action" id="draft-scan">Scan a food</button>
+      <button class="row action" id="draft-produce">Look up produce</button>
       <button class="row action" id="draft-pick">Choose from My foods</button>
     </div>
     <p id="draft-total" class="note"></p>

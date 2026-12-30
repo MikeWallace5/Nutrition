@@ -134,7 +134,7 @@ dialog { border: 0; padding: 0; color: var(--ink); }
 .sheet::before { content: ""; position: sticky; top: 6px; z-index: 3; display: block; width: 36px; height: 5px; margin: 6px auto -11px; border-radius: 3px; background: var(--ink-2); opacity: .5; }
 .sheet header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 -16px; padding: 22px 16px 10px 20px; background: var(--sheet); }
 .sheet header h2 { font-size: 24px; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
-#food-meta, #foods-status { padding: 0 4px; color: var(--ink-2); font-size: 15px; }
+#food-meta, .status { padding: 0 4px; color: var(--ink-2); font-size: 15px; }
 .sheet > .group, .sheet form > .group, #food-summary, #food-nutrients { margin-top: 16px; }
 #save-entry { margin-top: 12px; }
 .sheet > #remove, .sheet > #remove-meal { justify-content: center; margin-top: 12px; }
@@ -161,16 +161,17 @@ dialog { border: 0; padding: 0; color: var(--ink); }
 
 /* My foods */
 .foods-top { position: sticky; top: 0; z-index: 2; margin: 0 -16px; padding: 0 16px 12px; background: var(--sheet); }
-#foods-search { width: 100%; height: 44px; margin-top: 12px; padding: 0 16px; border-radius: 22px; background: var(--control); }
-#foods-sheet > .group { margin-top: 4px; }
-#foods-list li { display: flex; align-items: center; }
-#foods-list .pick { flex: 1; min-width: 0; min-height: 60px; padding: 10px 4px 10px 16px; text-align: left; }
-#foods-list .pick:active { opacity: .5; }
-#foods-list .add { flex: 0 0 60px; height: 60px; display: grid; place-items: center; font-size: 0; }
-#foods-list .add::before { content: "+"; width: 32px; height: 32px; border-radius: 50%; background: var(--fill); color: #fff; font-size: 24px; line-height: 29px; }
-#foods-list .add:active::before { transform: scale(.85); }
-#foods-empty { padding: 8px 4px; color: var(--ink-2); }
-#foods-sheet > #enter { display: flex; margin-top: 16px; }
+.search { width: 100%; height: 44px; margin-top: 12px; padding: 0 16px; border-radius: 22px; background: var(--control); }
+#foods-sheet > .group, #produce-sheet > .group { margin-top: 4px; }
+.pick-list li { display: flex; align-items: center; }
+.pick-list .pick { flex: 1; min-width: 0; min-height: 60px; padding: 10px 4px 10px 16px; text-align: left; }
+.pick-list .pick:active { opacity: .5; }
+.pick-list .add { flex: 0 0 60px; height: 60px; display: grid; place-items: center; font-size: 0; }
+.pick-list .add::before { content: "+"; width: 32px; height: 32px; border-radius: 50%; background: var(--fill); color: #fff; font-size: 24px; line-height: 29px; }
+.pick-list .add:active::before { transform: scale(.85); }
+.message { padding: 8px 4px; color: var(--ink-2); }
+#foods-sheet > #foods-more, #produce-sheet > #produce-enter { margin-top: 16px; }
+#produce-sheet > #produce-enter { display: flex; }
 
 /* Swipe left to remove */
 .swipe { overflow: hidden; }

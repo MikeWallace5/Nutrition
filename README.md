@@ -8,6 +8,7 @@ A web page for iPhone that scans a food's barcode, looks up its nutrition, and a
 - Looks like an iOS app, in light and dark mode
 - Add anything you've had before from **My foods**, with one tap at the amount you last ate
 - See a food's Nutri-Score (A to E) and how processed it is (NOVA)
+- Look up produce by the PLU number on its sticker, or by name
 - Combine foods into a meal and log it all at once, in any portion
 - Swipe left on a food or meal to remove it from a day, with undo
 - Correct a food once and later scans use your numbers
@@ -33,6 +34,8 @@ Add it to the Home Screen before you start logging. Safari and the Home Screen a
 | --- | --- |
 | `nutrition.js` | Barcode checks, food parsing, totals |
 | `app.js` | Screens, camera, storage |
+| `produce.js`, `produce.json` | Produce lookup, and the PLU and USDA data it uses |
+| `tools/build-produce.py` | Rebuilds `produce.json` from its sources |
 | `styles.css` | Styling |
 | `vendor/` | [barcode-detector](https://github.com/Sec-ant/barcode-detector) 3.2.6 and its ZXing WebAssembly file (MIT) |
 
@@ -41,3 +44,5 @@ Safari doesn't turn on its built-in barcode reader by default, so the scanner sh
 ## Data
 
 Food data comes from [Open Food Facts](https://world.openfoodfacts.org) under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). Volunteers enter it, so some products are missing or incomplete. The page marks nutrients a food doesn't list instead of counting them as zero. Nutri-Score and NOVA grades come from the same database, and many products don't have one. The logos in `grades/` are the official Nutri-Score artwork, copied from Open Food Facts; don't redraw them. Lookups are limited to 15 a minute per connection.
+
+Produce comes from the USDA National Nutrient Database for Standard Reference, Release 28 (public domain), matched to PLU codes from the [plu](https://github.com/ankane/plu) project (MIT), which cleaned up the International Federation for Produce Standards list. Varieties without their own USDA entry use the general one, so a Honeycrisp counts as "Apples, raw, with skin". Codes the USDA has nothing for ask you to enter the nutrition.

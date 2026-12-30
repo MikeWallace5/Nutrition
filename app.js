@@ -3,6 +3,7 @@ import {
   foodKey, findHandEntered, rememberLooseFoods, listFoods, searchFoods,
   NOVA, parseGrades, needsGrades, mealItems, groupEntries,
 } from './nutrition.js';
+import { isPlu, lookupPlu, searchProduce } from './produce.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'nutrition.v1';
@@ -271,7 +272,8 @@ function lastServings(food) {
 function openFood(food, entry = null, servings = entry?.servings ?? lastServings(food)) {
   current = { food, entry };
   $('food-name').textContent = food.name;
-  $('food-meta').textContent = [food.brand, `Serving size: ${food.serving}`].filter(Boolean).join('. ');
+  $('food-meta').textContent = [food.brand, `Serving size: ${food.serving}`].filter(Boolean).join('. ')
+    + (food.usda ? `. From the USDA entry “${food.usda}”. Weigh only the part you eat.` : '');
   $('amount-unit').replaceChildren(
     el('option', { value: 'servings', textContent: 'servings' }),
     ...(food.servingAmount ? [el('option', { value: 'weight', textContent: food.servingUnit === 'ml' ? 'ml' : 'grams' })] : []));
@@ -321,6 +323,7 @@ $('save-entry').onclick = () => {
   const servings = currentServings();
   if (!servings) return;
   const { food, entry } = current;
+  if (!entry) rememberProduce(food);
   if (forMeal()) {
     if (entry) Object.assign(entry, { food, servings });
     else addToDraft(food, servings);
@@ -429,7 +432,7 @@ function renderFoods() {
   $('tab-meals').setAttribute('aria-pressed', String(meals));
   $('foods-search').placeholder = meals ? 'Search my meals' : 'Search my foods';
   $('foods-search').ariaLabel = $('foods-search').placeholder;
-  $('enter').hidden = meals;
+  $('foods-more').hidden = meals;
   $('new-meal').hidden = !meals;
   if (meals) { renderMeals(); return; }
   const all = listFoods(store);
@@ -466,9 +469,9 @@ function renderFoods() {
   }));
 }
 $('foods-search').oninput = renderFoods;
-function sayAdded(name) {
+function sayAdded(name, where = 'foods-status') {
   const { totals } = sumEntries(store.days[day]);
-  $('foods-status').textContent = `Added ${name}. ${dayName(day)}: ${formatAmount(totals.calories ?? 0, '')} calories.`;
+  $(where).textContent = `Added ${name}. ${dayName(day)}: ${formatAmount(totals.calories ?? 0, '')} calories.`;
 }
 function sayHowTo() {
   const some = Object.keys(tab === 'meals' && !picking ? store.meals : store.foods).length;
@@ -500,6 +503,108 @@ for (const name of ['foods', 'meals']) {
     $('foods-sheet').scrollTop = 0;
   };
 }
+
+/* ---------- produce ---------- */
+
+let produceData = null;
+async function loadProduce() {
+  if (!produceData) {
+    const response = await fetch('produce.json');
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    produceData = await response.json();
+  }
+  return produceData;
+}
+
+// Browsing produce doesn't fill up My foods; using some does.
+function rememberProduce(food) {
+  if (food.usda) store.foods[food.id] ??= food;
+}
+
+// Opens the lookup, or goes straight to the food when given a code that has one.
+async function openProduce(plu = '') {
+  $('produce-search').value = plu;
+  $('produce-status').textContent = forMeal() ? 'Type the number on the sticker, or a name, to add it to the meal.'
+    : 'Type the number on the sticker, or a name.';
+  $('produce-list').replaceChildren();
+  $('produce-list').hidden = true;
+  $('produce-enter').hidden = true;
+  $('produce-message').hidden = true;
+  $('produce-sheet').showModal();
+  $('produce-sheet').querySelector('[data-close]').blur();
+  $('produce-sheet').scrollTop = 0;
+  try {
+    await loadProduce();
+  } catch {
+    $('produce-message').hidden = false;
+    $('produce-message').textContent = 'Couldn’t load the produce list. Check your connection and try again.';
+    return;
+  }
+  if (!$('produce-sheet').open) return;
+  renderProduce();
+  const found = plu && lookupPlu(produceData, plu);
+  if (found && (found.kind === 'food' || store.foods[found.food?.id])) {
+    $('produce-sheet').close();
+    openFood(store.foods[found.food.id] ?? found.food);
+  }
+}
+
+let unlisted = null; // a real code we have no nutrition for
+function renderProduce() {
+  if (!produceData) return;
+  const query = $('produce-search').value.trim();
+  let foods = [];
+  let message = '';
+  unlisted = null;
+  if (/^\d+$/.test(query)) {
+    const found = lookupPlu(produceData, query);
+    const saved = found.food && store.foods[found.food.id];
+    if (query.length < 4) message = 'PLU numbers have 4 or 5 digits.';
+    else if (saved || found.kind === 'food') foods = [saved ?? found.food];
+    else if (found.kind === 'known') {
+      unlisted = found.food;
+      message = `${query} is ${found.food.name}, but the USDA list has no nutrition for it. Enter it once and it’s saved.`;
+    } else if (found.kind === 'store') message = `Stores choose what ${query} means, so it can’t be looked up. Try the name instead.`;
+    else message = `${query} isn’t a produce number. Check the sticker, or try the name.`;
+  } else {
+    foods = searchProduce(produceData, query).map((f) => store.foods[f.id] ?? f);
+    if (!foods.length) message = `No produce matches “${query}”.`;
+  }
+  $('produce-enter').hidden = !unlisted;
+  $('produce-message').hidden = !message;
+  $('produce-message').textContent = message;
+  $('produce-list').hidden = !foods.length;
+  $('produce-list').replaceChildren(...foods.map((food) => {
+    const amount = `${food.serving}, ${formatAmount(food.nutrients.calories ?? 0, '')} cal`;
+    const pick = el('button', { className: 'pick' },
+      el('span', { className: 'n', textContent: food.name }),
+      ...(food.brand ? [el('span', { textContent: food.brand })] : []),
+      el('span', { textContent: amount }));
+    pick.onclick = () => { $('produce-sheet').close(); openFood(food); };
+    const add = el('button', { className: 'add', textContent: '+', ariaLabel: `Add ${food.name}, ${amount}` });
+    add.onclick = () => {
+      rememberProduce(food);
+      if (forMeal()) {
+        addToDraft(food, 1);
+        renderDraft();
+        $('produce-status').textContent = `Added ${food.name} to the meal.`;
+        return;
+      }
+      logFood(food, 1);
+      if (!save()) { $('produce-status').textContent = 'Couldn’t save. Free up space and try again.'; return; }
+      render();
+      sayAdded(food.name, 'produce-status');
+    };
+    return el('li', {}, pick, add);
+  }));
+}
+$('produce-search').oninput = () => { $('produce-sheet').scrollTop = 0; renderProduce(); };
+$('find-produce').onclick = () => { $('foods-sheet').close(); openProduce(); };
+$('produce-enter').onclick = () => {
+  const food = unlisted;
+  $('produce-sheet').close();
+  openForm(food, { title: 'Add this food', note: 'Fill it in once and the same number will find it next time.' });
+};
 
 /* ---------- meals ---------- */
 
@@ -655,6 +760,7 @@ function renderDraft() {
   if (draft.items.length) $('draft-error').textContent = '';
 }
 $('draft-scan').onclick = () => $('scan').click();
+$('draft-produce').onclick = () => openProduce();
 $('draft-pick').onclick = () => openFoods({ pick: true });
 $('new-meal').onclick = () => { $('foods-sheet').close(); openEditor({}); };
 $('save-as-meal').onclick = () => openEditor({ items: store.days[day].filter((e) => !e.meal) });
@@ -832,6 +938,12 @@ $('torch').onclick = async () => {
 };
 $('code-form').onsubmit = (event) => {
   event.preventDefault();
+  if (isPlu($('code').value)) {
+    const plu = $('code').value;
+    $('scanner').close();
+    openProduce(plu);
+    return;
+  }
   const code = normalizeBarcode($('code').value);
   if (code) { $('code').blur(); lookUp(code); }
   else $('scan-status').textContent = 'That number doesn’t check out. Include every digit, even the small ones at each end.';
