@@ -48,11 +48,16 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 let toastTimer;
-function toast(message) {
-  $('toast').textContent = message;
+function toast(message, undo) {
+  $('toast').replaceChildren(message);
+  if (undo) {
+    const button = el('button', { textContent: 'Undo' });
+    button.onclick = () => { $('toast').classList.remove('show'); undo(); };
+    $('toast').append(button);
+  }
   $('toast').classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 3000);
+  toastTimer = setTimeout(() => $('toast').classList.remove('show'), undo ? 6000 : 3000);
 }
 function dayName(key) {
   const today = dateKey(new Date());
@@ -154,7 +159,7 @@ function render() {
       ...gradeBadge(entry.food),
       el('span', { className: 'c', textContent: kcal == null ? '–' : formatAmount(kcal * entry.servings, ''), ariaLabel: kcal == null ? 'Calories not listed' : `${formatAmount(kcal * entry.servings, '')} calories` }));
     button.onclick = () => openFood(entry.food, entry);
-    return el('li', {}, button);
+    return swipeToRemove(button, entry.food.name, () => removeEntries([entry], entry.food.name));
   }));
   if ($('meal-sheet').open && shownMeal.log) renderMealSheet();
 }
@@ -167,7 +172,88 @@ function mealRow(meal, eaten) {
       el('span', { className: 'clamp', textContent: eaten.map((e) => e.food.name).join(', ') })),
     el('span', { className: 'c', textContent: kcal, ariaLabel: `${kcal} calories` }));
   button.onclick = () => openMeal({ name: meal.name, log: meal.log });
-  return el('li', {}, button);
+  return swipeToRemove(button, meal.name, () => removeEntries(eaten, meal.name));
+}
+
+/* ---------- removing from a day ---------- */
+
+function removeEntries(gone, name) {
+  const key = day;
+  const before = store.days[key];
+  store.days[key] = before.filter((e) => !gone.includes(e));
+  const saved = save();
+  render();
+  if (!saved) return;
+  toast(`Removed ${name}`, () => {
+    // Put them back where they were, keeping anything added since.
+    const now = store.days[key];
+    store.days[key] = [
+      ...before.filter((e) => gone.includes(e) || now.includes(e)),
+      ...now.filter((e) => !before.includes(e)),
+    ];
+    save();
+    render();
+  });
+}
+
+// Wraps a row so swiping left shows Remove. Swiping most of the way removes it at once.
+const REMOVE_WIDTH = 96;
+let closeSwiped = null; // closes the row that is open now
+function swipeToRemove(row, name, onRemove) {
+  const remove = el('button', { className: 'swipe-remove', textContent: 'Remove', ariaLabel: `Remove ${name}`, tabIndex: -1, inert: true });
+  const li = el('li', { className: 'swipe' }, remove, row);
+  let start = null;
+  let x = 0;
+  let open = false;
+  let swiping = false;
+  const place = (to) => {
+    x = to;
+    row.style.translate = to ? `${to}px 0` : '';
+    remove.style.width = `${Math.max(REMOVE_WIDTH, -to)}px`;
+  };
+  const close = () => {
+    open = false;
+    remove.inert = true;
+    place(0);
+    if (closeSwiped === close) closeSwiped = null;
+  };
+  row.addEventListener('touchstart', (e) => {
+    if (closeSwiped && closeSwiped !== close) closeSwiped();
+    start = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, from: x } : null;
+    swiping = false;
+  }, { passive: true });
+  row.addEventListener('touchmove', (e) => {
+    if (!start) return;
+    const dx = e.touches[0].clientX - start.x;
+    const dy = e.touches[0].clientY - start.y;
+    if (!swiping) {
+      if (Math.abs(dy) > 8 && Math.abs(dy) >= Math.abs(dx)) { start = null; return; } // scrolling
+      if (Math.abs(dx) < 8) return;
+      swiping = true;
+      li.classList.add('swiping');
+    }
+    e.preventDefault();
+    place(Math.min(0, start.from + dx));
+  }, { passive: false });
+  const end = (cancelled) => {
+    if (!start || !swiping) { start = null; return; }
+    start = null;
+    li.classList.remove('swiping');
+    if (!cancelled && -x > li.offsetWidth * 0.6) { onRemove(); return; }
+    if (cancelled || -x < REMOVE_WIDTH / 2) { close(); return; }
+    open = true;
+    closeSwiped = close;
+    remove.inert = false;
+    place(-REMOVE_WIDTH);
+  };
+  row.addEventListener('touchend', () => end(false));
+  row.addEventListener('touchcancel', () => end(true));
+  // A tap on an open row closes it instead of opening the food.
+  row.addEventListener('click', (e) => {
+    if (open || swiping) { e.stopImmediatePropagation(); if (!swiping) close(); swiping = false; }
+  }, { capture: true });
+  remove.onclick = onRemove;
+  return li;
 }
 
 /* ---------- amount sheet ---------- */
@@ -256,11 +342,8 @@ $('remove').onclick = () => {
     renderDraft();
     return;
   }
-  store.days[day] = store.days[day].filter((e) => e !== current.entry);
-  const saved = save();
   $('food-sheet').close();
-  render();
-  if (saved) toast(`Removed ${current.food.name}`);
+  removeEntries([current.entry], current.food.name);
 };
 $('forget').onclick = () => {
   const { food } = current;
@@ -492,7 +575,7 @@ function renderMealSheet() {
     if (!log) return el('li', {}, el('div', { className: 'row' }, ...parts));
     const button = el('button', { className: 'row disclose' }, ...parts);
     button.onclick = () => openFood(item.food, item);
-    return el('li', {}, button);
+    return swipeToRemove(button, item.food.name, () => removeEntries([item], item.food.name));
   }));
 }
 $('portion').oninput = renderMealSheet;
@@ -513,10 +596,7 @@ $('log-meal').onclick = () => {
 $('remove-meal').onclick = () => {
   const { name, log } = shownMeal;
   $('meal-sheet').close();
-  store.days[day] = store.days[day].filter((e) => e.meal?.log !== log);
-  const saved = save();
-  render();
-  if (saved) toast(`Removed ${name}`);
+  removeEntries(store.days[day].filter((e) => e.meal?.log === log), name);
 };
 $('delete-meal').onclick = () => {
   const { meal } = shownMeal;
