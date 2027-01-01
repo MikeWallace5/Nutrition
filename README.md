@@ -8,6 +8,7 @@ A web page for iPhone that scans a food's barcode, looks up its nutrition, and a
 - Looks like an iOS app, in light and dark mode
 - Add anything you've had before from **My foods**, with one tap at the amount you last ate
 - See a food's Nutri-Score (A to E) and how processed it is (NOVA)
+- Search by name: everyday foods as you type, and packaged brands at the press of a button
 - Look up produce by the PLU number on its sticker, or by name
 - Combine foods into a meal and log it all at once, in any portion
 - Swipe left on a food or meal to remove it from a day, with undo
@@ -35,7 +36,8 @@ Add it to the Home Screen before you start logging. Safari and the Home Screen a
 | `nutrition.js` | Barcode checks, food parsing, totals |
 | `app.js` | Screens, camera, storage |
 | `produce.js`, `produce.json` | Produce lookup, and the PLU and USDA data it uses |
-| `tools/build-produce.py` | Rebuilds `produce.json` from its sources |
+| `search.js`, `usda.json` | Search by name, and 8,400 everyday foods from the USDA |
+| `tools/` | Scripts that rebuild `produce.json` and `usda.json` from their sources |
 | `styles.css` | Styling |
 | `vendor/` | [barcode-detector](https://github.com/Sec-ant/barcode-detector) 3.2.6 and its ZXing WebAssembly file (MIT) |
 

@@ -29,7 +29,7 @@
     <section>
       <div class="section-row"><h2 class="section">Foods</h2><button id="save-as-meal" class="text">Save as meal</button></div>
       <ul id="food-list" class="group"></ul>
-      <p id="empty" class="group">Nothing logged yet. Scan a barcode, or pick something from My foods.</p>
+      <p id="empty" class="group">Nothing logged yet. Scan a barcode, search by name, or pick something from My foods.</p>
     </section>
 
     <section>
@@ -44,12 +44,13 @@
         <label class="row action">Restore a backup<input type="file" id="import" accept="application/json,.json"></label>
       </div>
       <p>Your log is stored only on this device. Save a backup now and then.</p>
-      <p>Produce data from the USDA National Nutrient Database, Release 28. Other food data and grades from <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">Open Database License</a>. Volunteers enter it, so check it against the package. Daily values are the FDA's for adults.</p>
+      <p>Everyday foods and produce from the USDA National Nutrient Database, Release 28. Other food data and grades from <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">Open Database License</a>. Volunteers enter it, so check it against the package. Daily values are the FDA's for adults.</p>
     </footer>
   </main>
 
   <div class="actions">
-    <button class="primary" id="scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5.5A2.5 2.5 0 0 1 5.5 3H8M16 3h2.5A2.5 2.5 0 0 1 21 5.5V8M21 16v2.5a2.5 2.5 0 0 1-2.5 2.5H16M8 21H5.5A2.5 2.5 0 0 1 3 18.5V16M8 8v8M12 8v8M16 8v8"/></svg>Scan barcode</button>
+    <button class="primary" id="scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5.5A2.5 2.5 0 0 1 5.5 3H8M16 3h2.5A2.5 2.5 0 0 1 21 5.5V8M21 16v2.5a2.5 2.5 0 0 1-2.5 2.5H16M8 21H5.5A2.5 2.5 0 0 1 3 18.5V16M8 8v8M12 8v8M16 8v8"/></svg>Scan</button>
+    <button class="glass" id="find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20.5 20.5"/></svg>Search</button>
     <button class="glass" id="my-foods">My foods</button>
   </div>
 
@@ -86,6 +87,22 @@
       <button class="row action" id="enter">Enter a food by hand</button>
     </div>
     <button class="row action group" id="new-meal">New meal</button>
+  </dialog>
+
+  <dialog id="find-sheet" class="sheet" aria-labelledby="find-title">
+    <div class="foods-top">
+      <header><h2 id="find-title">Search</h2><button type="button" class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+      <form id="find-form"><input id="find-text" class="search" type="search" enterkeyhint="search" autocomplete="off" placeholder="Chicken breast, oatmeal, Oreo" aria-label="Food name"></form>
+    </div>
+    <p id="find-message" class="message" role="status"></p>
+    <section id="find-mine"><h3 class="section">My foods</h3><ul class="group pick-list"></ul></section>
+    <section id="find-common"><h3 class="section">Everyday foods</h3><ul class="group pick-list"></ul><button class="row action group" id="find-more">Show more</button></section>
+    <section id="find-packaged"><h3 class="section">Packaged foods</h3>
+      <button class="row action group" id="find-brands"></button>
+      <p id="find-status" class="message" role="status"></p>
+      <ul class="group pick-list"></ul>
+    </section>
+    <button class="row action group" id="find-enter">Enter a food by hand</button>
   </dialog>
 
   <dialog id="produce-sheet" class="sheet" aria-labelledby="produce-title">
@@ -130,6 +147,7 @@
     <ul id="draft-items" class="group"></ul>
     <div class="group">
       <button class="row action" id="draft-scan">Scan a food</button>
+      <button class="row action" id="draft-find">Search for a food</button>
       <button class="row action" id="draft-produce">Look up produce</button>
       <button class="row action" id="draft-pick">Choose from My foods</button>
     </div>

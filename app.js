@@ -4,6 +4,7 @@ import {
   NOVA, parseGrades, needsGrades, mealItems, groupEntries,
 } from './nutrition.js';
 import { isPlu, lookupPlu, searchProduce } from './produce.js';
+import { searchUsda, cleanQuery, parseHits } from './search.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'nutrition.v1';
@@ -299,8 +300,10 @@ function openFood(food, entry = null, servings = entry?.servings ?? lastServings
     + (food.usda ? `. From the USDA entry “${food.usda}”. Weigh only the part you eat.` : '');
   $('amount-unit').replaceChildren(
     el('option', { value: 'servings', textContent: 'servings' }),
-    ...(food.servingAmount ? [el('option', { value: 'weight', textContent: food.servingUnit === 'ml' ? 'ml' : 'grams' })] : []));
+    ...(food.servingAmount ? [el('option', { value: 'weight', textContent: food.servingUnit === 'ml' ? 'ml' : 'grams' })] : []),
+    ...(food.measures ?? []).map((m, i) => el('option', { value: `m${i}`, textContent: m.name })));
   $('amount').value = Number(servings.toFixed(2));
+  lastUnitSize = 1;
   $('save-entry').textContent = entry ? 'Save changes' : forMeal() ? 'Add to meal' : addLabel();
   $('remove').hidden = !entry;
   $('remove').textContent = forMeal() ? 'Remove from this meal' : 'Remove from this day';
@@ -310,10 +313,18 @@ function openFood(food, entry = null, servings = entry?.servings ?? lastServings
   if (!$('food-sheet').open) $('food-sheet').showModal();
   $('food-sheet').scrollTop = 0;
 }
+// How many servings one of the chosen unit is.
+function unitSize() {
+  const unit = $('amount-unit').value;
+  if (unit === 'servings') return 1;
+  const grams = unit === 'weight' ? 1 : current.food.measures[Number(unit.slice(1))].grams;
+  return grams / current.food.servingAmount;
+}
+let lastUnitSize = 1;
 function currentServings() {
   const n = toNumber($('amount').value);
   if (!n) return null;
-  return $('amount-unit').value === 'weight' ? n / current.food.servingAmount : n;
+  return n * unitSize();
 }
 function previewFood() {
   const servings = currentServings();
@@ -334,8 +345,8 @@ $('amount').onfocus = (e) => e.target.select();
 $('amount-unit').onchange = () => {
   // Keep the same quantity when switching units.
   const n = toNumber($('amount').value) ?? 1;
-  const per = current.food.servingAmount;
-  $('amount').value = Number(($('amount-unit').value === 'weight' ? n * per : n / per).toFixed(2));
+  $('amount').value = Number(((n * lastUnitSize) / unitSize()).toFixed(2));
+  lastUnitSize = unitSize();
   previewFood();
 };
 function logFood(food, servings, meal) {
@@ -541,9 +552,36 @@ async function loadProduce() {
   return produceData;
 }
 
-// Browsing produce doesn't fill up My foods; using some does.
+// Browsing produce or everyday foods doesn't fill up My foods; using some does.
 function rememberProduce(food) {
   if (food.usda) store.foods[food.id] ??= food;
+}
+
+// A search result: tap the name to choose an amount, or + to add the amount shown.
+function foodRow(food, sheet, servings = 1) {
+  const kcal = food.nutrients.calories;
+  const amount = (servings === 1 ? food.serving : plural(servings, 'serving'))
+    + (kcal == null ? '' : `, ${formatAmount(kcal * servings, '')} cal`);
+  const pick = el('button', { className: 'pick' },
+    el('span', { className: 'n', textContent: food.name }),
+    ...(food.brand ? [el('span', { textContent: food.brand })] : []),
+    el('span', { textContent: amount }));
+  pick.onclick = () => { sheet.close(); openFood(food, null, servings); };
+  const add = el('button', { className: 'add', textContent: '+', ariaLabel: `Add ${food.name}, ${amount}` });
+  add.onclick = () => {
+    rememberProduce(food);
+    if (forMeal()) {
+      addToDraft(food, servings);
+      renderDraft();
+      toast(`Added ${food.name}`, { added: true, detail: 'To this meal' });
+      return;
+    }
+    logFood(food, servings);
+    if (!save()) return; // save() says what went wrong
+    render();
+    sayAdded(food.name);
+  };
+  return el('li', {}, pick, ...gradeBadge(food), add);
 }
 
 // Opens the lookup, or goes straight to the food when given a code that has one.
@@ -599,29 +637,7 @@ function renderProduce() {
   $('produce-message').hidden = !message;
   $('produce-message').textContent = message;
   $('produce-list').hidden = !foods.length;
-  $('produce-list').replaceChildren(...foods.map((food) => {
-    const amount = `${food.serving}, ${formatAmount(food.nutrients.calories ?? 0, '')} cal`;
-    const pick = el('button', { className: 'pick' },
-      el('span', { className: 'n', textContent: food.name }),
-      ...(food.brand ? [el('span', { textContent: food.brand })] : []),
-      el('span', { textContent: amount }));
-    pick.onclick = () => { $('produce-sheet').close(); openFood(food); };
-    const add = el('button', { className: 'add', textContent: '+', ariaLabel: `Add ${food.name}, ${amount}` });
-    add.onclick = () => {
-      rememberProduce(food);
-      if (forMeal()) {
-        addToDraft(food, 1);
-        renderDraft();
-        toast(`Added ${food.name}`, { added: true, detail: 'To this meal' });
-        return;
-      }
-      logFood(food, 1);
-      if (!save()) { $('produce-status').textContent = 'Couldn’t save. Free up space and try again.'; return; }
-      render();
-      sayAdded(food.name);
-    };
-    return el('li', {}, pick, add);
-  }));
+  $('produce-list').replaceChildren(...foods.map((food) => foodRow(food, $('produce-sheet'))));
 }
 $('produce-search').oninput = () => { $('produce-sheet').scrollTop = 0; renderProduce(); };
 $('find-produce').onclick = () => { $('foods-sheet').close(); openProduce(); };
@@ -629,6 +645,183 @@ $('produce-enter').onclick = () => {
   const food = unlisted;
   $('produce-sheet').close();
   openForm(food, { title: 'Add this food', note: 'Fill it in once and the same number will find it next time.' });
+};
+
+/* ---------- search by name ---------- */
+
+let usdaData = null;
+async function loadUsda() {
+  if (!usdaData) {
+    const response = await fetch('usda.json');
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    usdaData = await response.json();
+  }
+}
+
+const COMMON_SHOWN = 6;
+let showAllCommon = false;
+let packagedSearch = 0;
+const packagedResults = new Map(); // searches already made this session
+
+async function openFind() {
+  $('find-text').value = '';
+  $('find-title').textContent = forMeal() ? 'Add to meal' : 'Search';
+  $('find-sheet').showModal();
+  $('find-sheet').scrollTop = 0;
+  $('find-text').focus();
+  renderFind();
+  const loaded = await Promise.allSettled([loadUsda(), loadProduce()]);
+  renderFind();
+  if (loaded.some((l) => l.status === 'rejected') && $('find-sheet').open) toast('Everyday foods didn’t load. Check your connection.');
+}
+
+function findCommon(query) {
+  if (isPlu(query)) {
+    const found = produceData && lookupPlu(produceData, query);
+    return found?.kind === 'food' ? [found.food] : [];
+  }
+  // Produce has nicer names and portions than the USDA's own entries, so those are left out.
+  const produce = produceData ? searchProduce(produceData, query, 40) : [];
+  const skip = new Set(produceData?.foods.map((f) => f.usda));
+  const usda = usdaData ? searchUsda(usdaData, query, { limit: 40, skip }) : [];
+  // Produce goes first when its name starts with the search ("apple"), otherwise after the
+  // best matches ("milk" is not mainly about milkweed).
+  const starts = query.toLowerCase().slice(0, Math.max(3, query.length - 2));
+  const first = produce.filter((f) => f.name.toLowerCase().startsWith(starts)).slice(0, 3);
+  const rest = produce.filter((f) => !first.includes(f));
+  return [...first, ...usda.slice(0, 4), ...rest, ...usda.slice(4)].slice(0, 40);
+}
+
+function renderFind() {
+  const query = $('find-text').value.trim();
+  const enough = query.length >= 2;
+  const fill = (id, rows) => {
+    $(id).querySelector('ul').replaceChildren(...rows);
+    $(id).querySelector('ul').hidden = !rows.length;
+  };
+
+  const mine = enough ? searchFoods(listFoods(store), query).slice(0, 5) : [];
+  $('find-mine').hidden = !mine.length;
+  fill('find-mine', mine.map(({ food, servings }) => foodRow(food, $('find-sheet'), servings)));
+
+  const have = new Set(mine.map((m) => m.key));
+  const common = enough ? findCommon(query).filter((f) => !have.has(f.id)).map((f) => store.foods[f.id] ?? f) : [];
+  $('find-common').hidden = !common.length;
+  fill('find-common', (showAllCommon ? common : common.slice(0, COMMON_SHOWN)).map((f) => foodRow(f, $('find-sheet'))));
+  $('find-more').hidden = showAllCommon || common.length <= COMMON_SHOWN;
+
+  packagedSearch++; // drop results still loading for an older search
+  const words = cleanQuery(query);
+  const packaged = enough && words && !isPlu(query);
+  $('find-packaged').hidden = !packaged;
+  $('find-enter').hidden = !enough;
+  $('find-status').hidden = true;
+  $('find-message').hidden = enough;
+  $('find-message').textContent = 'Type a food. Everyday foods appear as you type, and you can also search packaged brands.';
+  if (packaged) {
+    const hits = packagedResults.get(words.toLowerCase());
+    $('find-brands').hidden = Boolean(hits);
+    $('find-brands').disabled = false;
+    $('find-brands').textContent = `Search brands for “${words}”`;
+    fill('find-packaged', []);
+    if (hits) showPackaged(hits);
+  }
+}
+
+function showPackaged(hits) {
+  const list = $('find-packaged').querySelector('ul');
+  $('find-brands').hidden = true;
+  $('find-status').hidden = hits.length > 0;
+  $('find-status').textContent = 'No packaged foods found. Try fewer words, or just the brand.';
+  list.hidden = !hits.length;
+  list.replaceChildren(...hits.map((hit) => {
+    const detail = [hit.serving, hit.calories === null ? '' : `${formatAmount(hit.calories, '')} cal`].filter(Boolean).join(', ');
+    const button = el('button', { className: 'row disclose' },
+      el('span', { className: 'pick' },
+        el('span', { className: 'n', textContent: hit.name }),
+        ...(hit.brand ? [el('span', { textContent: hit.brand })] : []),
+        ...(detail ? [el('span', { textContent: detail })] : [])),
+      ...(hit.nutri ? [el('img', { className: 'grade', src: `grades/nutriscore-${hit.nutri}.svg`, alt: `Nutri-Score ${hit.nutri.toUpperCase()}` })] : []));
+    button.onclick = () => choosePackaged(hit);
+    return el('li', {}, button);
+  }));
+}
+
+// Open Food Facts asks for searches only when someone presses a button, not as they type.
+const HIT_FIELDS = 'code,product_name,brands,serving_size,nutriments,nutriscore_grade,nutrition_grades,countries_tags,countries';
+async function fetchHits(words) {
+  const q = encodeURIComponent(words);
+  const urls = [
+    `https://search.openfoodfacts.org/search?q=${q}&langs=en&page_size=50&boost_phrase=true&fields=${HIT_FIELDS}`,
+    // The older search, in case the newer service is down.
+    `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${q}&search_simple=1&action=process&json=1&page_size=50&fields=${HIT_FIELDS}`,
+  ];
+  let problem;
+  for (const url of urls) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const json = await response.json();
+      if (!Array.isArray(json.hits ?? json.products)) throw new Error('Unexpected answer');
+      return parseHits(json).slice(0, 25);
+    } catch (error) { problem = error; }
+  }
+  throw problem;
+}
+async function searchPackaged() {
+  const words = cleanQuery($('find-text').value);
+  if (words.length < 2 || $('find-packaged').hidden || $('find-brands').hidden || $('find-brands').disabled) return;
+  const mine = ++packagedSearch;
+  $('find-brands').disabled = true;
+  $('find-brands').textContent = 'Searching…';
+  let hits;
+  try {
+    hits = await fetchHits(words);
+  } catch {
+    if (mine !== packagedSearch) return;
+    $('find-brands').disabled = false;
+    $('find-brands').textContent = 'Try again';
+    $('find-status').hidden = false;
+    $('find-status').textContent = 'Couldn’t search packaged foods. Check your connection, or wait a minute and try again.';
+    return;
+  }
+  packagedResults.set(words.toLowerCase(), hits);
+  if (mine === packagedSearch) showPackaged(hits);
+}
+
+let choosing = false;
+async function choosePackaged(hit) {
+  if (choosing) return;
+  choosing = true;
+  const mine = packagedSearch;
+  toast(`Getting ${hit.name}…`);
+  try {
+    const code = normalizeBarcode(hit.code) ?? hit.code;
+    const food = await fetchFood(code);
+    if (mine !== packagedSearch || !$('find-sheet').open) return;
+    $('toast').classList.remove('show');
+    $('find-sheet').close();
+    useFound(food ?? { code, name: hit.name, brand: hit.brand }, code);
+  } catch {
+    if ($('find-sheet').open) toast('Couldn’t get that food. Check your connection and try again.');
+  } finally {
+    choosing = false;
+  }
+}
+
+$('find').onclick = openFind;
+$('find-text').oninput = () => { showAllCommon = false; $('find-sheet').scrollTop = 0; renderFind(); };
+$('find-form').onsubmit = (event) => {
+  event.preventDefault();
+  $('find-text').blur();
+  searchPackaged();
+};
+$('find-more').onclick = () => { showAllCommon = true; renderFind(); };
+$('find-brands').onclick = searchPackaged;
+$('find-enter').onclick = () => {
+  const name = $('find-text').value.trim();
+  $('find-sheet').close();
+  openForm({ name }, { title: 'Enter a food', note: 'It will be saved in My foods.' });
 };
 
 /* ---------- meals ---------- */
@@ -785,6 +978,7 @@ function renderDraft() {
   if (draft.items.length) $('draft-error').textContent = '';
 }
 $('draft-scan').onclick = () => $('scan').click();
+$('draft-find').onclick = openFind;
 $('draft-produce').onclick = () => openProduce();
 $('draft-pick').onclick = () => openFoods({ pick: true });
 $('new-meal').onclick = () => { $('foods-sheet').close(); openEditor({}); };
@@ -859,7 +1053,12 @@ async function lookUp(code) {
   }
   if (id !== lookup) return; // cancelled while loading
   $('scanner').close();
-  if (food?.name && food.nutrients.calories !== null) {
+  useFound(food, code);
+}
+
+// Opens a looked-up food, or the form when there are gaps to fill in.
+function useFound(food, code) {
+  if (food?.name && food.nutrients && food.nutrients.calories !== null) {
     store.foods[code] = food;
     save();
     openFood(food);
