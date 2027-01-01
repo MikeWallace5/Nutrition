@@ -49,17 +49,40 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 let toastTimer;
-function toast(message, undo) {
-  $('toast').replaceChildren(message);
+// `added` makes it the big blue banner, with the day's new total under the message.
+function toast(message, { undo, added = false, detail = '' } = {}) {
+  const box = $('toast');
+  box.className = '';
+  box.replaceChildren(el('div', {},
+    el('strong', { textContent: message }),
+    ...(detail ? [el('span', { textContent: detail })] : [])));
   if (undo) {
     const button = el('button', { textContent: 'Undo' });
-    button.onclick = () => { $('toast').classList.remove('show'); undo(); };
-    $('toast').append(button);
+    button.onclick = () => { box.classList.remove('show'); undo(); };
+    box.append(button);
   }
-  $('toast').classList.add('show');
+  placeToast();
+  void box.offsetWidth; // restart the animation when one follows another
+  box.classList.add('show', ...(added ? ['added'] : []));
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $('toast').classList.remove('show'), undo ? 6000 : 3000);
+  toastTimer = setTimeout(() => box.classList.remove('show'), undo ? 6000 : added ? 4000 : 3000);
 }
+// Everything outside an open sheet is covered and can't be tapped, so the message goes inside it.
+function placeToast() {
+  const open = [...document.querySelectorAll('dialog[open]')];
+  const under = ['meal-sheet', 'meal-editor']; // other sheets open on top of these
+  (open.find((d) => !under.includes(d.id)) ?? open[0] ?? document.body).append($('toast'));
+  if ($('toast').showPopover) {
+    if ($('toast').matches(':popover-open')) $('toast').hidePopover();
+    $('toast').showPopover();
+  }
+}
+// If its sheet closes while the message is up, keep showing it.
+document.querySelectorAll('dialog').forEach((d) => d.addEventListener('close', () => {
+  if (!d.contains($('toast'))) return;
+  $('toast').classList.add('still');
+  placeToast();
+}));
 function dayName(key) {
   const today = dateKey(new Date());
   if (key === today) return 'Today';
@@ -185,7 +208,7 @@ function removeEntries(gone, name) {
   const saved = save();
   render();
   if (!saved) return;
-  toast(`Removed ${name}`, () => {
+  toast(`Removed ${name}`, { undo: () => {
     // Put them back where they were, keeping anything added since.
     const now = store.days[key];
     store.days[key] = [
@@ -194,7 +217,7 @@ function removeEntries(gone, name) {
     ];
     save();
     render();
-  });
+  } });
 }
 
 // Wraps a row so swiping left shows Remove. Swiping most of the way removes it at once.
@@ -336,7 +359,9 @@ $('save-entry').onclick = () => {
   const saved = save();
   $('food-sheet').close();
   render();
-  if (saved) toast(entry ? 'Changes saved' : `Added ${food.name}`);
+  if (!saved) return;
+  if (entry) toast('Changes saved');
+  else sayAdded(food.name);
 };
 $('remove').onclick = () => {
   if (forMeal()) {
@@ -457,7 +482,7 @@ function renderFoods() {
       if (picking) {
         addToDraft(food, servings);
         renderDraft();
-        $('foods-status').textContent = `Added ${food.name} to the meal.`;
+        toast(`Added ${food.name}`, { added: true, detail: 'To this meal' });
         return;
       }
       logFood(food, servings);
@@ -469,9 +494,9 @@ function renderFoods() {
   }));
 }
 $('foods-search').oninput = renderFoods;
-function sayAdded(name, where = 'foods-status') {
+function sayAdded(name) {
   const { totals } = sumEntries(store.days[day]);
-  $(where).textContent = `Added ${name}. ${dayName(day)}: ${formatAmount(totals.calories ?? 0, '')} calories.`;
+  toast(`Added ${name}`, { added: true, detail: `${dayName(day)}: ${formatAmount(totals.calories ?? 0, '')} calories` });
 }
 function sayHowTo() {
   const some = Object.keys(tab === 'meals' && !picking ? store.meals : store.foods).length;
@@ -587,13 +612,13 @@ function renderProduce() {
       if (forMeal()) {
         addToDraft(food, 1);
         renderDraft();
-        $('produce-status').textContent = `Added ${food.name} to the meal.`;
+        toast(`Added ${food.name}`, { added: true, detail: 'To this meal' });
         return;
       }
       logFood(food, 1);
       if (!save()) { $('produce-status').textContent = 'Couldn’t save. Free up space and try again.'; return; }
       render();
-      sayAdded(food.name, 'produce-status');
+      sayAdded(food.name);
     };
     return el('li', {}, pick, add);
   }));
@@ -696,7 +721,7 @@ $('log-meal').onclick = () => {
   if (!portion) return;
   const saved = logMeal(shownMeal.meal, portion);
   $('meal-sheet').close();
-  if (saved) toast(`Added ${shownMeal.meal.name}`);
+  if (saved) sayAdded(shownMeal.meal.name);
 };
 $('remove-meal').onclick = () => {
   const { name, log } = shownMeal;
