@@ -1,5 +1,6 @@
 /* iOS conventions: system font, grouped lists, sheets, light and dark. */
 :root {
+  --keyboard: 0px; /* set in app.js while the keyboard is up */
   --bg: #f2f2f7;
   --cell: #fff;
   --sheet: #f2f2f7;
@@ -32,6 +33,7 @@
 [hidden] { display: none !important; }
 html { background: var(--bg); -webkit-text-size-adjust: 100%; }
 html:has(dialog[open]) { overflow: hidden; }
+body.pinned { position: fixed; left: 0; right: 0; }
 body { margin: 0; color: var(--ink); font-size: 17px; line-height: 1.3; letter-spacing: -.01em; }
 main { max-width: 520px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 112px); }
 h1, h2, p, ul { margin: 0; padding: 0; }
@@ -124,7 +126,8 @@ footer a { color: var(--tint); }
 dialog { border: 0; padding: 0; color: var(--ink); }
 .sheet {
   width: 100%; max-width: 520px; height: 93dvh; max-height: none; margin: auto auto 0;
-  padding: 0 16px calc(env(safe-area-inset-bottom) + 24px); background: var(--sheet);
+  /* The sheet runs on behind the see-through keyboard, with room to scroll clear of it. */
+  padding: 0 16px calc(env(safe-area-inset-bottom) + 24px + var(--keyboard)); scroll-padding: 96px 0 calc(var(--keyboard) + 64px); background: var(--sheet);
   border-radius: 36px 36px 0 0; overflow-y: auto; overscroll-behavior: contain;
   transform: translateY(100%); transition: transform .4s cubic-bezier(.2, .85, .25, 1), translate .25s, display .4s allow-discrete, overlay .4s allow-discrete;
 }
@@ -211,7 +214,11 @@ dialog { border: 0; padding: 0; color: var(--ink); }
 #draft-error:empty { display: none; }
 #save-meal { margin-top: 20px; }
 
-/* Search */
+/* Search. It fades in where it stands: the keyboard opens right away, and Safari would
+   scroll the page to chase a box that is still sliding up. */
+#find-sheet { transform: none; opacity: 0; transition: opacity .2s, translate .25s, display .2s allow-discrete, overlay .2s allow-discrete; }
+#find-sheet[open] { opacity: 1; }
+@starting-style { #find-sheet[open] { transform: none; opacity: 0; } }
 h3 { margin: 0; }
 #find-sheet .section { padding-top: 20px; }
 #find-sheet > section:first-of-type .section { padding-top: 8px; }
@@ -232,7 +239,7 @@ h3 { margin: 0; }
 .scan-top button, .scan-bottom { background: rgb(40 40 42 / .78); color: #fff; -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
 #torch { height: 44px; padding: 0 18px; border-radius: 22px; font-weight: 600; }
 #torch[aria-pressed="true"] { background: #fff; color: #000; }
-.scan-bottom { position: absolute; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) * .6 + 12px); max-width: 496px; margin: 0 auto; padding: 16px; border-radius: 32px; text-align: center; }
+.scan-bottom { position: absolute; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) * .6 + 12px + var(--keyboard)); max-width: 496px; margin: 0 auto; padding: 16px; border-radius: 32px; text-align: center; }
 .scan-bottom form { display: flex; gap: 8px; margin-top: 12px; }
 .scan-bottom input { flex: 1; min-width: 0; height: 44px; padding: 0 16px; border-radius: 22px; background: rgb(255 255 255 / .16); }
 .scan-bottom ::placeholder { color: #d0d0d5; }

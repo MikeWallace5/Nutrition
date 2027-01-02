@@ -92,7 +92,7 @@
   <dialog id="find-sheet" class="sheet" aria-labelledby="find-title">
     <div class="foods-top">
       <header><h2 id="find-title">Search</h2><button type="button" class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
-      <form id="find-form"><input id="find-text" class="search" type="search" enterkeyhint="search" autocomplete="off" placeholder="Chicken breast, oatmeal, Oreo" aria-label="Food name"></form>
+      <form id="find-form"><input id="find-text" class="search" type="search" enterkeyhint="search" autocomplete="off" placeholder="Chicken breast, oatmeal, Oreo" aria-label="Search foods"></form>
     </div>
     <p id="find-message" class="message" role="status"></p>
     <section id="find-mine"><h3 class="section">My foods</h3><ul class="group pick-list"></ul></section>
@@ -109,7 +109,7 @@
     <div class="foods-top">
       <header><h2 id="produce-title">Produce</h2><button type="button" class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
       <p id="produce-status" class="status" role="status"></p>
-      <input id="produce-search" class="search" type="search" autocomplete="off" placeholder="PLU number or name" aria-label="PLU number or name">
+      <input id="produce-search" class="search" type="search" autocomplete="off" placeholder="PLU number or food" aria-label="Search produce">
     </div>
     <ul id="produce-list" class="group pick-list"></ul>
     <p id="produce-message" class="message"></p>
@@ -141,7 +141,7 @@
   <dialog id="meal-editor" class="sheet" aria-labelledby="editor-title">
     <header><h2 id="editor-title"></h2><button type="button" class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
     <div class="group fields">
-      <label class="row">Name<input id="draft-name" autocomplete="off" placeholder="Breakfast"></label>
+      <label class="row">Meal<input id="draft-name" name="meal" autocomplete="off" placeholder="Breakfast"></label>
     </div>
     <h2 class="section">Foods</h2>
     <ul id="draft-items" class="group"></ul>
@@ -191,7 +191,7 @@
       <header><h2 id="form-title"></h2><button type="button" class="round" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
       <p id="form-note"></p>
       <div class="group fields">
-        <label class="row">Name<input name="name" autocomplete="off" placeholder="Required"></label>
+        <label class="row">Food<input name="food" autocomplete="off" placeholder="Required"></label>
         <label class="row">Serving size<input name="serving" autocomplete="off" placeholder="1 cup"></label>
         <label class="row">Serving weight (g)<input name="servingAmount" inputmode="decimal" autocomplete="off" placeholder="Optional"></label>
       </div>

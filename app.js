@@ -411,7 +411,7 @@ function openForm(food, { entry = null, servings, title, note = '' }) {
   $('form-title').textContent = title;
   $('form-note').textContent = note;
   $('form-error').textContent = '';
-  form.elements.name.value = food.name ?? '';
+  form.elements.food.value = food.name ?? '';
   form.elements.serving.value = food.serving ?? '';
   form.elements.servingAmount.value = food.servingAmount ?? '';
   for (const { key } of NUTRIENTS) {
@@ -427,8 +427,8 @@ $('food-form').onsubmit = (event) => {
   const f = event.target.elements;
   const fail = (field, message) => { $('form-error').textContent = message; field.focus(); };
   const numeric = [...NUTRIENTS.map((d) => [d.key, d.label]), ['servingAmount', 'Serving weight']];
-  const name = f.name.value.trim();
-  if (!name) return fail(f.name, 'Enter a food name.');
+  const name = f.food.value.trim();
+  if (!name) return fail(f.food, 'Enter a food name.');
   for (const [key, label] of numeric) {
     if (f[key].value.trim() && toNumber(f[key].value) === null) return fail(f[key], `${label} needs to be a number.`);
   }
@@ -460,6 +460,50 @@ $('enter').onclick = () => {
   $('foods-sheet').close();
   openForm({}, { title: 'Enter a food', note: 'It will be saved in My foods.' });
 };
+
+/* ---------- keeping sheets steady on iPhone ---------- */
+
+// iOS scrolls the page behind a sheet even with overflow hidden, so pin it in place instead.
+let pinnedAt = null;
+function syncPage() {
+  const open = document.querySelector('dialog[open]');
+  if (open && pinnedAt === null) {
+    pinnedAt = window.scrollY;
+    document.body.classList.add('pinned');
+    document.body.style.top = `${-pinnedAt}px`;
+  } else if (!open && pinnedAt !== null) {
+    const y = pinnedAt;
+    pinnedAt = null;
+    document.body.classList.remove('pinned');
+    document.body.style.top = '';
+    window.scrollTo(0, y);
+  }
+}
+const watchOpen = new MutationObserver(syncPage);
+document.querySelectorAll('dialog').forEach((d) => watchOpen.observe(d, { attributeFilter: ['open'] }));
+
+// The keyboard covers the page without resizing it. --keyboard lets sheets leave room for it.
+function syncKeyboard() {
+  const view = window.visualViewport;
+  if (!view || view.scale > 1.01) return; // pinch zoom also shrinks the view
+  const covered = Math.round(window.innerHeight - view.height);
+  const height = covered > 80 ? covered : 0;
+  document.documentElement.style.setProperty('--keyboard', `${height}px`);
+  if (!height || pinnedAt === null) return;
+  window.scrollTo(0, 0); // undo Safari's own shift, now that the sheet fits
+  const field = document.activeElement;
+  if (field?.matches('input, select') && field.closest('.sheet') && !field.closest('.foods-top')) {
+    field.scrollIntoView({ block: 'nearest' });
+  }
+}
+window.visualViewport?.addEventListener('resize', syncKeyboard);
+
+// A sheet too short to scroll would pass the drag on to the page behind it.
+document.addEventListener('touchmove', (e) => {
+  if (pinnedAt === null || e.touches.length > 1 || !e.cancelable) return;
+  const sheet = e.target.closest?.('dialog');
+  if (!sheet || sheet.scrollHeight <= sheet.clientHeight) e.preventDefault();
+}, { passive: false });
 
 /* ---------- my foods ---------- */
 
@@ -671,8 +715,9 @@ async function openFind() {
   $('find-text').value = '';
   $('find-title').textContent = forMeal() ? 'Add to meal' : 'Search';
   $('find-sheet').showModal();
+  syncPage(); // before the keyboard opens
   $('find-sheet').scrollTop = 0;
-  $('find-text').focus();
+  $('find-text').focus({ preventScroll: true });
   renderFind();
   const loaded = await Promise.allSettled([loadUsda(), loadProduce()]);
   renderFind();
