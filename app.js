@@ -4,6 +4,7 @@ import {
   NOVA, parseGrades, needsGrades, mealItems, groupEntries,
 } from './nutrition.js';
 import { isPlu, lookupPlu, searchProduce } from './produce.js';
+import { betterGrades, comparisonCategories, categoryName, searchUrl, describeDifference, pickBetter } from './better.js';
 import { searchUsda, cleanQuery, parseHits } from './search.js';
 
 const $ = (id) => document.getElementById(id);
@@ -155,7 +156,10 @@ function renderGrades(food) {
       el('div', { className: 'row' }, el('span', { textContent: 'Nutri-Score' }), nutri),
       el('div', { className: 'row' },
         el('span', { textContent: 'Processing' }),
-        el('span', { className: `value${grades?.nova === 4 ? ' ultra' : ''}`, textContent: grades?.nova ? NOVA[grades.nova] : none }))));
+        el('span', { className: `value${grades?.nova === 4 ? ' ultra' : ''}`, textContent: grades?.nova ? NOVA[grades.nova] : none })),
+      ...(grades?.nutri && betterGrades(grades.nutri).length
+        ? [el('button', { className: 'row action', id: 'find-better', textContent: 'Find healthier options', onclick: () => openBetter(food, grades.nutri) })]
+        : [])));
   if (grades?.nutri) {
     target.append(el('p', { className: 'note', textContent: 'A is best, E is worst. It mostly rates 100 g of a food, not the amount you eat.'
       + (food.corrected ? ' It uses the database’s numbers, not your corrections.' : '') }));
@@ -736,16 +740,87 @@ function showPackaged(hits) {
   list.hidden = !hits.length;
   list.replaceChildren(...hits.map((hit) => {
     const detail = [hit.serving, hit.calories === null ? '' : `${formatAmount(hit.calories, '')} cal`].filter(Boolean).join(', ');
-    const button = el('button', { className: 'row disclose' },
-      el('span', { className: 'pick' },
-        el('span', { className: 'n', textContent: hit.name }),
-        ...(hit.brand ? [el('span', { textContent: hit.brand })] : []),
-        ...(detail ? [el('span', { textContent: detail })] : [])),
-      ...(hit.nutri ? [el('img', { className: 'grade', src: `grades/nutriscore-${hit.nutri}.svg`, alt: `Nutri-Score ${hit.nutri.toUpperCase()}` })] : []));
-    button.onclick = () => choosePackaged(hit);
-    return el('li', {}, button);
+    return packagedRow(hit, detail, $('find-sheet'));
   }));
 }
+function packagedRow(hit, detail, sheet) {
+  const button = el('button', { className: 'row disclose packaged' },
+    el('span', { className: 'pick' },
+      el('span', { className: 'n', textContent: hit.name }),
+      ...(hit.brand ? [el('span', { textContent: hit.brand })] : []),
+      ...(detail ? [el('span', { textContent: detail })] : [])),
+    ...(hit.nutri ? [el('img', { className: 'grade', src: `grades/nutriscore-${hit.nutri}.svg`, alt: `Nutri-Score ${hit.nutri.toUpperCase()}` })] : []));
+  button.onclick = () => choosePackaged(hit, sheet);
+  return el('li', {}, button);
+}
+
+/* ---------- healthier options ---------- */
+
+const betterResults = new Map(); // already looked up this session
+let betterSearch = 0;
+
+async function fetchBetter(food, grade) {
+  const product = await fetchProduct(food.code, 'categories_tags,compared_to_category,nutriments');
+  const categories = comparisonCategories(product);
+  const seen = new Set([food.code, `${food.name}|${food.brand}`.toLowerCase()]);
+  const groups = [];
+  let count = 0;
+  let problem = null;
+  // Widen to the next category only when the closest one has little to offer. The
+  // database allows 10 searches a minute, and this uses three at most.
+  for (const category of categories) {
+    try {
+      const response = await fetch(searchUrl(category, grade), { signal: AbortSignal.timeout(20000) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const picks = pickBetter((await response.json()).products ?? [], { code: food.code, grade }, seen);
+      if (picks.length) groups.push({ category, picks });
+      count += picks.length;
+    } catch (error) { problem = error; break; }
+    if (count >= 3) break;
+  }
+  if (problem && !count) throw problem;
+  return { groups, nutriments: product?.nutriments, known: categories.length > 0, partial: Boolean(problem) };
+}
+
+async function openBetter(food, grade) {
+  const mine = ++betterSearch;
+  const say = (text) => { $('better-status').textContent = text; };
+  $('better-list').replaceChildren();
+  $('better-note').textContent = '';
+  $('better-retry').hidden = true;
+  say(`Looking for foods like ${food.name} with a better grade…`);
+  if (!$('better-sheet').open) $('better-sheet').showModal();
+  $('better-sheet').scrollTop = 0;
+  const key = `${food.code}-${grade}`;
+  let found = betterResults.get(key);
+  if (!found) {
+    try {
+      found = await fetchBetter(food, grade);
+    } catch {
+      if (mine !== betterSearch) return;
+      say('Couldn’t reach the food database. Check your connection, or wait a minute and try again.');
+      $('better-retry').hidden = false;
+      $('better-retry').onclick = () => openBetter(food, grade);
+      return;
+    }
+    if (!found.partial) betterResults.set(key, found);
+  }
+  if (mine !== betterSearch) return;
+  if (!found.groups.length) {
+    say(found.known
+      ? `No better-graded food of this kind turned up. ${grade.toUpperCase()} may be about as good as it gets here.`
+      : 'The database doesn’t say what kind of food this is, so there’s nothing to compare it with.');
+    return;
+  }
+  say(`${food.name} is graded ${grade.toUpperCase()}. These are the same kind of food with a better grade.`);
+  $('better-list').replaceChildren(...found.groups.flatMap(({ category, picks }) => [
+    el('h3', { className: 'section', textContent: categoryName(category) }),
+    el('ul', { className: 'group' }, ...picks.flatMap((p) => parseHits({ products: [p] }).map((hit) =>
+      packagedRow(hit, describeDifference(found.nutriments, p.nutriments), $('better-sheet'))))),
+  ]));
+  $('better-note').textContent = `Differences are per 100 g, compared with ${food.name}. Listed as sold in the US, but your store may not carry them.`;
+}
+$('better-sheet').addEventListener('close', () => { betterSearch++; });
 
 // Open Food Facts asks for searches only when someone presses a button, not as they type.
 const HIT_FIELDS = 'code,product_name,brands,serving_size,nutriments,nutriscore_grade,nutrition_grades,countries_tags,countries';
@@ -790,7 +865,7 @@ async function searchPackaged() {
 }
 
 let choosing = false;
-async function choosePackaged(hit) {
+async function choosePackaged(hit, sheet = $('find-sheet')) {
   if (choosing) return;
   choosing = true;
   const mine = packagedSearch;
@@ -798,12 +873,12 @@ async function choosePackaged(hit) {
   try {
     const code = normalizeBarcode(hit.code) ?? hit.code;
     const food = await fetchFood(code);
-    if (mine !== packagedSearch || !$('find-sheet').open) return;
+    if (mine !== packagedSearch || !sheet.open) return;
     $('toast').classList.remove('show');
-    $('find-sheet').close();
+    sheet.close();
     useFound(food ?? { code, name: hit.name, brand: hit.brand }, code);
   } catch {
-    if ($('find-sheet').open) toast('Couldn’t get that food. Check your connection and try again.');
+    if (sheet.open) toast('Couldn’t get that food. Check your connection and try again.');
   } finally {
     choosing = false;
   }

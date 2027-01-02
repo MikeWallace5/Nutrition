@@ -218,9 +218,11 @@ h3 { margin: 0; }
 #find-more, #find-enter { display: flex; margin-top: 8px; }
 #find-brands { display: flex; }
 #find-brands:disabled { color: var(--ink-2); }
-#find-packaged .row .pick { padding: 0; min-height: 0; }
-#find-packaged .row { min-height: 60px; }
+.packaged { min-height: 60px; }
+.packaged .pick { flex: 1; min-width: 0; padding: 0; min-height: 0; }
 #find-enter { margin-top: 24px; }
+
+#better-retry { display: flex; }
 
 /* Scanner */
 #scanner { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; background: #000; color: #fff; overflow: hidden; }
